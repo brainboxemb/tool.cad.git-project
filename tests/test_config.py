@@ -28,6 +28,26 @@ branch_template = "issue/{issue}"
         self.assertEqual(policy.default_base, "dev")
         self.assertEqual(policy.branch_for_issue(23), "issue/23")
 
+    def test_loads_focus_adapter(self):
+        temp, root = self.write(
+            """schema_version = 1
+[work]
+default_base = "dev"
+permanent_branches = ["main", "dev"]
+branch_template = "issue/{issue}"
+
+[focus]
+branch_file = "build.yml"
+kind = "cad-library-v1"
+"""
+        )
+        self.addCleanup(temp.cleanup)
+
+        policy = load_policy(root)
+
+        self.assertEqual(policy.focus_branch_file, "build.yml")
+        self.assertEqual(policy.focus_kind, "cad-library-v1")
+
     def test_default_base_must_be_permanent(self):
         temp, root = self.write(
             """schema_version = 1
@@ -40,6 +60,24 @@ branch_template = "issue/{issue}"
         self.addCleanup(temp.cleanup)
 
         with self.assertRaisesRegex(ConfigError, "default_base"):
+            load_policy(root)
+
+    def test_focus_path_must_stay_inside_repo(self):
+        temp, root = self.write(
+            """schema_version = 1
+[work]
+default_base = "dev"
+permanent_branches = ["main", "dev"]
+branch_template = "issue/{issue}"
+
+[focus]
+branch_file = "../build.yml"
+kind = "cad-library-v1"
+"""
+        )
+        self.addCleanup(temp.cleanup)
+
+        with self.assertRaisesRegex(ConfigError, "inside the repository"):
             load_policy(root)
 
 

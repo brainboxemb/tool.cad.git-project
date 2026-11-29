@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 import subprocess
@@ -51,11 +51,32 @@ remote = "origin"
 
 [focus]
 branch_file = "build.yml"
+kind = "cad-library-v1"
 """,
             encoding="utf-8",
         )
         (self.seed / "build.yml").write_text(
             "schema: 1\nbranch: issue/old\n",
+            encoding="utf-8",
+        )
+        (self.seed / "modules" / "ci").mkdir(parents=True)
+        (self.seed / "modules" / "ci" / "ci.yml").write_text(
+            "schema: 1\n",
+            encoding="utf-8",
+        )
+        (self.seed / "models" / "simple-box").mkdir(parents=True)
+        (self.seed / "models" / "simple-box" / "ci.yml").write_text(
+            "schema: 1\n",
+            encoding="utf-8",
+        )
+        (self.seed / "api-probes" / "sketch-cut").mkdir(parents=True)
+        (self.seed / "api-probes" / "sketch-cut" / "probe.yml").write_text(
+            "schema: 1\n",
+            encoding="utf-8",
+        )
+        (self.seed / "cadlib" / "tests" / "ir").mkdir(parents=True)
+        (self.seed / "cadlib" / "tests" / "ir" / "test_nodes.py").write_text(
+            "# fixture\n",
             encoding="utf-8",
         )
 
@@ -66,6 +87,8 @@ branch_file = "build.yml"
         git(self.seed, "push", "-u", "origin", "main")
         git(self.seed, "switch", "-c", "dev")
         git(self.seed, "push", "-u", "origin", "dev")
+        git(self.seed, "switch", "-c", "exp")
+        git(self.seed, "push", "-u", "origin", "exp")
 
         subprocess.run(
             [
@@ -97,23 +120,75 @@ branch_file = "build.yml"
             output.getvalue(),
         )
 
-    def test_start_fast_forwards_base_and_creates_issue_branch(self):
+    def test_start_then_focus_writes_complete_selection(self):
         output = StringIO()
-
         with redirect_stdout(output):
             result = main(
                 ["--repo", str(self.work), "start", "42"]
             )
-
-        branch = git(
-            self.work,
-            "branch",
-            "--show-current",
-        ).stdout.strip()
         self.assertEqual(result, 0)
-        self.assertEqual(branch, "issue/42")
-        self.assertIn("Base: dev", output.getvalue())
-        self.assertIn("leave it inactive", output.getvalue())
+
+        output = StringIO()
+        with redirect_stdout(output):
+            result = main(
+                [
+                    "--repo",
+                    str(self.work),
+                    "focus",
+                    "--module",
+                    "ci",
+                    "--library-test",
+                    "ir/test_nodes.py",
+                    "--model",
+                    "simple-box",
+                    "--api-probe",
+                    "sketch-cut",
+                ]
+            )
+        self.assertEqual(result, 0)
+
+        self.assertEqual(
+            (self.work / "build.yml").read_text(encoding="utf-8"),
+            """schema: 1
+branch: issue/42
+modules: ["ci"]
+library: true
+library_tests: ["ir/test_nodes.py"]
+models: ["simple-box"]
+api_probes: ["sketch-cut"]
+tasks: [test]
+""",
+        )
+
+        output = StringIO()
+        with redirect_stdout(output):
+            result = main(["--repo", str(self.work), "status"])
+        self.assertEqual(result, 0)
+        self.assertIn("targets this branch", output.getvalue())
+
+    def test_focus_refuses_dirty_focus_file(self):
+        with redirect_stdout(StringIO()):
+            self.assertEqual(
+                main(["--repo", str(self.work), "start", "42"]),
+                0,
+            )
+        (self.work / "build.yml").write_text(
+            "manual local edit\n",
+            encoding="utf-8",
+        )
+
+        error = StringIO()
+        with redirect_stderr(error):
+            result = main(
+                ["--repo", str(self.work), "focus", "--module", "ci"]
+            )
+
+        self.assertEqual(result, 2)
+        self.assertIn("already has local changes", error.getvalue())
+        self.assertEqual(
+            (self.work / "build.yml").read_text(encoding="utf-8"),
+            "manual local edit\n",
+        )
 
     def test_start_refuses_dirty_worktree(self):
         (self.work / "local.txt").write_text(
@@ -121,9 +196,11 @@ branch_file = "build.yml"
             encoding="utf-8",
         )
 
-        result = main(
-            ["--repo", str(self.work), "start", "42"]
-        )
+        error = StringIO()
+        with redirect_stderr(error):
+            result = main(
+                ["--repo", str(self.work), "start", "42"]
+            )
 
         self.assertEqual(result, 2)
         branch = git(
@@ -132,6 +209,7 @@ branch_file = "build.yml"
             "--show-current",
         ).stdout.strip()
         self.assertEqual(branch, "main")
+        self.assertIn("local changes", error.getvalue())
 
 
 if __name__ == "__main__":

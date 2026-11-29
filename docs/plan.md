@@ -19,9 +19,11 @@ Its own development model is the light main-only model proven by
 The repository deliberately does not inherit the dependency/bootstrap/Moon
 architecture of the older generic `tool.git-project`.
 
-## Implemented command slice
+## Implemented command slices
 
-The first command slice provides:
+### Status/start
+
+Provides:
 
 - Python CLI/package;
 - `cad-git.toml` consumer policy;
@@ -29,20 +31,25 @@ The first command slice provides:
 - safe normal `start <issue>`;
 - dirty/short-lived starting-state refusal;
 - fast-forward-only permanent-base update;
-- existing-branch refusal;
-- unit tests and real temporary-Git integration tests.
+- existing-branch refusal.
 
-The focus file is read-only in this slice. Forge/library `build.yml` may
-contain stale branch-local selection; automatically changing only its branch
-marker could incorrectly activate old selection.
+The first library-template consumer integration is accepted on
+`template.cad.library/dev` through #124.
+
+### Focus
+
+Issue #2 adds the explicit `cad-library-v1` focus adapter.
+
+The adapter validates real module/model/API-probe/library-test paths, refuses
+permanent branches and locally modified focus files, and writes the full known
+`build.yml` schema instead of patching stale YAML.
 
 ## Next work
 
-### 1 — explicit focus selection
+### 1 — prove focus in the library template
 
-Define and test a safe `focus` command for branch-local build selection.
-Do not mutate arbitrary YAML by string replacement; the consumer contract must
-be explicit enough to avoid activating stale selections.
+Update `template.cad.library` consumer configuration and VS Code tasks to use
+the accepted focus command, with template-owned integration tests.
 
 ### 2 — save/push
 
@@ -70,14 +77,12 @@ rewriting.
 
 ## Integration gate before Forge
 
-The consumer integration for a Forge/library repository is tracked in
-`template.cad.library` issue #124.
+The complete local workflow is proven on `template.cad.library/dev` first.
 
-After the necessary command surface is accepted here:
+After the necessary command surface is accepted:
 
-1. integrate `cad-git.toml` and VS Code tasks in `template.cad.library`;
-2. prove `main/dev/exp`, focused `build.yml` and policy boundaries there;
-3. only then adopt the accepted template pattern in
+1. promote the accepted template integration from `dev` to stable `main`;
+2. only then adopt that stable template pattern in
    `lib.py.solidcraft.forge`.
 
 Forge must not be the first consumer of new reusable library-repository

@@ -12,21 +12,23 @@ This repository itself follows the **light CAD tool repository model** proven in
 normal maintainer work may happen directly on `main`, and the local unit-test
 gate is expected before commit/push.
 
-The current command slice is intentionally small:
+Current commands:
 
 - `cad-git status` — explain the current repository/work state;
 - `cad-git start <issue>` — safely start normal issue work from the configured
-  base branch.
+  base branch;
+- `cad-git focus ...` — safely replace a branch-local CAD-library
+  `build.yml` selection through the explicit `cad-library-v1` adapter.
 
-Later slices can add focused build selection, save/push, PR creation,
-policy-owned integration and recovery. Each extension must keep its safety
-contract explicit and tested.
+Later slices add save/push, PR creation, policy-owned integration and recovery.
+Each extension keeps its safety contract explicit and tested.
 
 ## Scope
 
 This repository owns:
 
 - local Git workflow inspection and safe branch preparation;
+- controlled branch-local CAD build focus;
 - a small consumer configuration contract;
 - cross-platform behavior for Windows and POSIX development;
 - user-facing commands usable by both people and Codex.
@@ -47,19 +49,12 @@ It does not own:
 
 There are no runtime Python package dependencies.
 
-## Development install
+## Development
 
-Clone this repository and install it editable:
+Install editable:
 
 ```powershell
 python -m pip install -e .
-```
-
-The same package exposes both:
-
-```text
-cad-git ...
-python -m cad_git ...
 ```
 
 Run the normal local gate before committing/pushing:
@@ -70,38 +65,9 @@ python -m unittest discover -s tests -v
 
 VS Code exposes the same command as **Tool: Test**.
 
-## Repository development model
-
-Normal maintainer development is:
-
-```text
-update main
-    |
-make one bounded change
-    |
-run Tool: Test / unit tests
-    |
-commit to main
-    |
-push
-    |
-Windows + Ubuntu CI
-```
-
-A temporary branch/PR can still be used for a risky or review-heavy change, but
-there is no permanent `dev` or `exp` branch in this repository.
-
-If CI finds a defect after a direct-main push, repair it forward on `main`.
-Do not rewrite shared history merely to erase the failed commit.
-
-The light repository baseline was adopted from
-`template.cad.tool-project` after its Windows/Ubuntu acceptance was green.
-
 ## Consumer configuration
 
-A consumer repository places `cad-git.toml` in its repository root.
-
-Proposed Forge/library configuration shape:
+A Forge/library-style consumer uses:
 
 ```toml
 schema_version = 1
@@ -114,21 +80,42 @@ remote = "origin"
 
 [focus]
 branch_file = "build.yml"
+kind = "cad-library-v1"
 ```
 
-The tool reads policy from this file. It does not infer executable branch
-governance from `AGENTS.md` and does not hard-code the Forge branch model.
+The tool reads executable policy from this machine-readable file rather than
+trying to parse prose in `AGENTS.md`.
 
-The optional focus file is read-only in the current slice. When its `branch:`
-marker does not match the current work branch, `cad-git` reports that focused
-selection is inactive rather than editing the file and accidentally activating
-an old selection.
+## Start and focus
+
+A normal library work start can be:
+
+```powershell
+cad-git status
+cad-git start 812
+cad-git focus --module ci
+```
+
+Other focus axes can be combined:
+
+```powershell
+cad-git focus ^
+  --module verification ^
+  --library-test ir/test_nodes.py ^
+  --model simple-box ^
+  --api-probe sketch-cut
+```
+
+Supplying a library test automatically selects the library owner.
+
+The `cad-library-v1` adapter validates selected paths against the repository
+and rewrites the complete known `build.yml` schema. It does not patch arbitrary
+YAML. It refuses to run on `main`, `dev` or `exp`, and it refuses to
+overwrite a focus file that already has local edits.
 
 ## Forge/library adoption path
 
-The implementation is **not** introduced directly into Forge.
-
-The required path is:
+The implementation is introduced through:
 
 ```text
 tool.cad.git-project
@@ -140,43 +127,10 @@ template.cad.library
 lib.py.solidcraft.forge
 ```
 
-The library-template integration is tracked by
-`template.cad.library` issue #124. It must prove the consumer configuration,
-VS Code workflow, `main/dev/exp` behavior and focused `build.yml` handling
-before Forge adopts the pattern.
-
-## `cad-git status`
-
-`status` is read-only. It reports:
-
-- repository root;
-- current branch;
-- clean/dirty worktree;
-- configured default work base;
-- whether the current branch is permanent;
-- upstream and ahead/behind counts when available;
-- whether the configured focus file currently targets this branch;
-- the next safe user action.
-
-## `cad-git start <issue>`
-
-The current implementation supports normal issue work only.
-
-It:
-
-1. requires a clean working tree;
-2. requires the current branch to be one of the consumer-configured permanent
-   branches;
-3. derives the issue branch from `branch_template`;
-4. refuses an already existing local or remote work branch;
-5. fetches the configured base;
-6. switches to the base branch;
-7. updates it only by fast-forward;
-8. creates and switches to the issue branch.
-
-It never rebases a permanent branch, force-pushes, resets work or chooses a
-GitHub merge method.
+The initial pinned bootstrap/status/start integration is accepted on
+`template.cad.library/dev` through #124. Each later command slice is proved
+there before the complete template workflow is promoted to stable `main` and
+then adopted by Forge.
 
 See `AGENTS.md`, `docs/requirements.md`, `docs/architecture.md`,
-`docs/development.md` and `docs/plan.md` before extending the command
-surface.
+`docs/development.md` and `docs/plan.md`.

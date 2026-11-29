@@ -5,8 +5,13 @@ from pathlib import Path
 import sys
 
 from .config import ConfigError, load_policy
+from .focus import (
+    FocusSelection,
+    render_cad_library_v1,
+    validate_cad_library_selection,
+)
 from .git import GitError, GitRepo
-from .workflow import WorkflowError, plan_start
+from .workflow import WorkflowError, plan_focus, plan_start
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -21,8 +26,43 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="show repository work state")
+
     start = sub.add_parser("start", help="start normal issue work")
     start.add_argument("issue", type=int, help="GitHub issue number")
+
+    focus = sub.add_parser(
+        "focus",
+        help="write safe branch-local CAD build selection",
+    )
+    focus.add_argument(
+        "--module",
+        action="append",
+        default=[],
+        help="select module id (repeatable)",
+    )
+    focus.add_argument(
+        "--library",
+        action="store_true",
+        help="select the library owner",
+    )
+    focus.add_argument(
+        "--library-test",
+        action="append",
+        default=[],
+        help="select path below cadlib/tests (repeatable)",
+    )
+    focus.add_argument(
+        "--model",
+        action="append",
+        default=[],
+        help="select model owner id (repeatable)",
+    )
+    focus.add_argument(
+        "--api-probe",
+        action="append",
+        default=[],
+        help="select API probe id (repeatable)",
+    )
     return parser
 
 
@@ -35,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
             return _status(repo, policy)
         if args.command == "start":
             return _start(repo, policy, args.issue)
+        if args.command == "focus":
+            return _focus(repo, policy, args)
         raise AssertionError(args.command)
     except (ConfigError, GitError, WorkflowError) as exc:
         print(f"cad-git: {exc}", file=sys.stderr)
@@ -76,15 +118,21 @@ def _status(repo: GitRepo, policy) -> int:
                 "focused selection is inactive here"
             )
 
-    if state.dirty:
-        print("Next: preserve the local changes before switching work")
-    elif state.branch in policy.permanent_branches:
-        print("Next: cad-git start <issue>")
+    if state.branch in policy.permanent_branches:
+        if state.dirty:
+            print(
+                "Next: preserve the local changes before starting "
+                "or switching work"
+            )
+        else:
+            print("Next: cad-git start <issue>")
     else:
-        print(
-            "Next: continue this issue work; save/pr commands follow "
-            "in the next tool slice"
-        )
+        if state.dirty:
+            print("Next: continue this issue work; working tree has changes")
+        else:
+            print(
+                "Next: set focus if needed, then continue this issue work"
+            )
     return 0
 
 
@@ -117,9 +165,48 @@ def _start(repo: GitRepo, policy, issue: int) -> int:
         target = focus if focus is not None else "no branch"
         print(
             f"Focus note: {policy.focus_branch_file} currently targets "
-            f"{target}; leave it inactive until the correct focused "
-            "selection is set for this issue."
+            f"{target}; use cad-git focus to create this issue's "
+            "selection."
         )
+    return 0
+
+
+def _focus(repo: GitRepo, policy, args) -> int:
+    state = repo.state()
+    path = policy.focus_branch_file or ""
+    plan = plan_focus(
+        policy,
+        state,
+        focus_file_dirty=bool(path and repo.path_dirty(path)),
+    )
+    selection = FocusSelection.create(
+        modules=args.module,
+        library=args.library,
+        library_tests=args.library_test,
+        models=args.model,
+        api_probes=args.api_probe,
+    )
+
+    if plan.kind == "cad-library-v1":
+        validate_cad_library_selection(repo.root, selection)
+        content = render_cad_library_v1(plan.branch, selection)
+    else:
+        raise WorkflowError(f"unsupported focus kind: {plan.kind}")
+
+    repo.write_text(plan.path, content)
+
+    print(f"Focus file: {plan.path}")
+    print(f"Branch: {plan.branch}")
+    if selection.modules:
+        print("Modules: " + ", ".join(selection.modules))
+    print(f"Library: {'yes' if selection.library else 'no'}")
+    if selection.library_tests:
+        print("Library tests: " + ", ".join(selection.library_tests))
+    if selection.models:
+        print("Models: " + ", ".join(selection.models))
+    if selection.api_probes:
+        print("API probes: " + ", ".join(selection.api_probes))
+    print("Focus selection written.")
     return 0
 
 

@@ -19,8 +19,8 @@ The tool must not infer executable policy from prose documentation.
 Normal commands must not discard local changes, rewrite shared history or hide
 ambiguous state.
 
-Dirty or conflicting states are refused until an explicit safe recovery path is
-available.
+Dirty or conflicting states are refused when an operation could overwrite or
+misplace that work.
 
 ## R4 — permanent branches
 
@@ -38,26 +38,33 @@ It must not independently choose squash, merge commit or rebase.
 
 ## R6 — focused build configuration
 
-A consumer may identify a branch-local focus file such as Forge `build.yml`.
+A consumer may configure a branch-local focus file and an explicit focus
+adapter kind.
 
-Until focus editing has its own validated command, the tool treats that file as
-read-only and reports whether its branch marker matches the current branch.
+The initial `cad-library-v1` adapter:
+
+- is allowed only on short-lived work branches;
+- validates selected module/model/API-probe/library-test owners against the
+  repository;
+- refuses to replace a locally modified focus file;
+- writes the complete known schema rather than patching stale YAML;
+- supports only task `test`.
+
+It is not a generic YAML editor.
 
 ## R7 — platform/runtime
 
 Windows and POSIX development are first-class.
 
-Python 3.11+ and Git are the only initial runtime prerequisites. The initial
-runtime has no third-party Python package dependency.
+Python 3.11+ and Git are the only initial runtime prerequisites. The runtime has
+no third-party Python package dependency.
 
-## R8 — first vertical slice
+## R8 — accepted command slices
 
-The first accepted slice contains:
+The accepted command surface contains:
 
 - `status`;
 - `start <issue>`;
+- `focus` for `cad-library-v1`;
 - consumer TOML configuration;
-- refusal of dirty/short-lived starting states;
-- fast-forward-only base update;
-- existing-branch refusal;
-- unit and real-Git tests.
+- unit tests and real temporary-Git integration tests.

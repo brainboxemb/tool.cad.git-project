@@ -119,6 +119,25 @@ class GitRepo:
         match = pattern.search(path.read_text(encoding="utf-8"))
         return match.group(1) if match else None
 
+    def path_dirty(self, relative_path: str) -> bool:
+        return bool(
+            self._git(
+                "status",
+                "--porcelain",
+                "--",
+                relative_path,
+            ).stdout.strip()
+        )
+
+    def write_text(self, relative_path: str, content: str) -> None:
+        path = (self.root / relative_path).resolve()
+        try:
+            path.relative_to(self.root.resolve())
+        except ValueError as exc:
+            raise GitError("configured path escapes repository root") from exc
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
     def _git(
         self,
         *args: str,

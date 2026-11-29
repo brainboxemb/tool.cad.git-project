@@ -16,6 +16,7 @@ class WorkPolicy:
     branch_template: str
     remote: str = "origin"
     focus_branch_file: str | None = None
+    focus_kind: str | None = None
 
     def branch_for_issue(self, issue: int) -> str:
         if issue <= 0:
@@ -67,10 +68,18 @@ def load_policy(repo_root: Path) -> WorkPolicy:
     if not isinstance(focus, dict):
         raise ConfigError("[focus] must be a table when present")
     focus_branch_file = focus.get("branch_file")
-    if focus_branch_file is not None and (
-        not isinstance(focus_branch_file, str) or not focus_branch_file.strip()
+    focus_kind = focus.get("kind")
+    if focus_branch_file is not None:
+        focus_branch_file = _relative_path(
+            focus_branch_file,
+            "focus.branch_file",
+        )
+    if focus_kind is not None and (
+        not isinstance(focus_kind, str) or not focus_kind.strip()
     ):
-        raise ConfigError("focus.branch_file must be a non-empty string")
+        raise ConfigError("focus.kind must be a non-empty string")
+    if focus_kind is not None and focus_branch_file is None:
+        raise ConfigError("focus.kind requires focus.branch_file")
 
     return WorkPolicy(
         default_base=default_base,
@@ -78,6 +87,7 @@ def load_policy(repo_root: Path) -> WorkPolicy:
         branch_template=branch_template,
         remote=remote,
         focus_branch_file=focus_branch_file,
+        focus_kind=focus_kind,
     )
 
 
@@ -86,3 +96,12 @@ def _required_string(table: dict[str, object], key: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ConfigError(f"work.{key} must be a non-empty string")
     return value
+
+
+def _relative_path(value: object, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(f"{field} must be a non-empty relative path")
+    path = Path(value)
+    if path.is_absolute() or ".." in path.parts:
+        raise ConfigError(f"{field} must remain inside the repository")
+    return path.as_posix()
