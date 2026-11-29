@@ -17,6 +17,7 @@ class WorkPolicy:
     remote: str = "origin"
     focus_branch_file: str | None = None
     focus_kind: str | None = None
+    save_forbidden_prefixes: tuple[str, ...] = ()
 
     def branch_for_issue(self, issue: int) -> str:
         if issue <= 0:
@@ -81,6 +82,21 @@ def load_policy(repo_root: Path) -> WorkPolicy:
     if focus_kind is not None and focus_branch_file is None:
         raise ConfigError("focus.kind requires focus.branch_file")
 
+    save = data.get("save", {})
+    if not isinstance(save, dict):
+        raise ConfigError("[save] must be a table when present")
+    forbidden = save.get("forbidden_prefixes", [])
+    if not isinstance(forbidden, list) or not all(
+        isinstance(item, str) and item.strip() for item in forbidden
+    ):
+        raise ConfigError("save.forbidden_prefixes must be a string list")
+    forbidden_prefixes = tuple(
+        dict.fromkeys(
+            _relative_prefix(item, "save.forbidden_prefixes")
+            for item in forbidden
+        )
+    )
+
     return WorkPolicy(
         default_base=default_base,
         permanent_branches=tuple(permanent),
@@ -88,6 +104,7 @@ def load_policy(repo_root: Path) -> WorkPolicy:
         remote=remote,
         focus_branch_file=focus_branch_file,
         focus_kind=focus_kind,
+        save_forbidden_prefixes=forbidden_prefixes,
     )
 
 
@@ -105,3 +122,14 @@ def _relative_path(value: object, field: str) -> str:
     if path.is_absolute() or ".." in path.parts:
         raise ConfigError(f"{field} must remain inside the repository")
     return path.as_posix()
+
+
+def _relative_prefix(value: str, field: str) -> str:
+    normalized = value.replace("\\", "/").strip().lstrip("./")
+    if not normalized:
+        raise ConfigError(f"{field} must contain non-empty relative paths")
+    path = Path(normalized.rstrip("/"))
+    if path.is_absolute() or ".." in path.parts:
+        raise ConfigError(f"{field} must remain inside the repository")
+    result = path.as_posix()
+    return result + "/" if value.replace("\\", "/").rstrip().endswith("/") else result

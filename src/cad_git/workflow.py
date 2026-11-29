@@ -25,6 +25,16 @@ class FocusPlan:
     kind: str
 
 
+@dataclass(frozen=True)
+class SavePlan:
+    branch: str
+    remote: str
+    message: str
+    changed_paths: tuple[str, ...]
+    create_commit: bool
+    set_upstream: bool
+
+
 def plan_start(
     policy: WorkPolicy,
     state: RepoState,
@@ -84,3 +94,64 @@ def plan_focus(
         path=policy.focus_branch_file,
         kind=policy.focus_kind,
     )
+
+
+def plan_save(
+    policy: WorkPolicy,
+    state: RepoState,
+    *,
+    message: str,
+    changed_paths: tuple[str, ...],
+    unmerged_paths: tuple[str, ...],
+    commits_ahead_of_base: int,
+) -> SavePlan:
+    if state.branch in policy.permanent_branches:
+        raise WorkflowError(
+            "save is only allowed on a short-lived work branch"
+        )
+    message = message.strip()
+    if not message:
+        raise WorkflowError("save requires a non-empty commit message")
+    if unmerged_paths:
+        raise WorkflowError(
+            "unresolved merge conflicts: " + ", ".join(unmerged_paths)
+        )
+
+    forbidden = tuple(
+        path
+        for path in changed_paths
+        if any(
+            _matches_prefix(path, prefix)
+            for prefix in policy.save_forbidden_prefixes
+        )
+    )
+    if forbidden:
+        raise WorkflowError(
+            "refusing forbidden path(s): " + ", ".join(forbidden)
+        )
+
+    expected_upstream = f"{policy.remote}/{state.branch}"
+    if state.upstream is not None and state.upstream != expected_upstream:
+        raise WorkflowError(
+            f"unexpected upstream {state.upstream!r}; expected "
+            f"{expected_upstream!r}"
+        )
+
+    create_commit = bool(changed_paths)
+    if not create_commit and commits_ahead_of_base <= 0:
+        raise WorkflowError("no local changes or unpublished commits to save")
+
+    return SavePlan(
+        branch=state.branch,
+        remote=policy.remote,
+        message=message,
+        changed_paths=changed_paths,
+        create_commit=create_commit,
+        set_upstream=state.upstream is None,
+    )
+
+
+def _matches_prefix(path: str, prefix: str) -> bool:
+    normalized = path.replace("\\", "/")
+    target = prefix.rstrip("/")
+    return normalized == target or normalized.startswith(target + "/")

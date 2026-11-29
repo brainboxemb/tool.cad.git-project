@@ -28,7 +28,7 @@ branch_template = "issue/{issue}"
         self.assertEqual(policy.default_base, "dev")
         self.assertEqual(policy.branch_for_issue(23), "issue/23")
 
-    def test_loads_focus_adapter(self):
+    def test_loads_focus_and_save_policy(self):
         temp, root = self.write(
             """schema_version = 1
 [work]
@@ -39,6 +39,9 @@ branch_template = "issue/{issue}"
 [focus]
 branch_file = "build.yml"
 kind = "cad-library-v1"
+
+[save]
+forbidden_prefixes = ["build/", ".cache/"]
 """
         )
         self.addCleanup(temp.cleanup)
@@ -47,6 +50,10 @@ kind = "cad-library-v1"
 
         self.assertEqual(policy.focus_branch_file, "build.yml")
         self.assertEqual(policy.focus_kind, "cad-library-v1")
+        self.assertEqual(
+            policy.save_forbidden_prefixes,
+            ("build/", ".cache/"),
+        )
 
     def test_default_base_must_be_permanent(self):
         temp, root = self.write(

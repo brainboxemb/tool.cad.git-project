@@ -41,30 +41,38 @@ It must not independently choose squash, merge commit or rebase.
 A consumer may configure a branch-local focus file and an explicit focus
 adapter kind.
 
-The initial `cad-library-v1` adapter:
+The initial `cad-library-v1` adapter validates selected repository owners and
+writes the complete known schema. It is not a generic YAML editor.
 
-- is allowed only on short-lived work branches;
-- validates selected module/model/API-probe/library-test owners against the
-  repository;
-- refuses to replace a locally modified focus file;
-- writes the complete known schema rather than patching stale YAML;
-- supports only task `test`.
+## R7 — save/push
 
-It is not a generic YAML editor.
+`save` is allowed only on short-lived branches.
 
-## R7 — platform/runtime
+It must:
+
+- show changed paths before committing;
+- refuse unresolved conflicts;
+- refuse consumer-configured forbidden path prefixes;
+- use normal commit and normal push semantics;
+- set an upstream only when absent;
+- refuse an unexpected existing upstream;
+- permit retrying a failed normal push when the commit already exists locally;
+- never force-push or rewrite history.
+
+## R8 — platform/runtime
 
 Windows and POSIX development are first-class.
 
 Python 3.11+ and Git are the only initial runtime prerequisites. The runtime has
 no third-party Python package dependency.
 
-## R8 — accepted command slices
+## R9 — accepted command slices
 
-The accepted command surface contains:
+The command surface contains:
 
 - `status`;
 - `start <issue>`;
 - `focus` for `cad-library-v1`;
+- `save <message>`;
 - consumer TOML configuration;
 - unit tests and real temporary-Git integration tests.

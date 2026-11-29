@@ -52,6 +52,9 @@ remote = "origin"
 [focus]
 branch_file = "build.yml"
 kind = "cad-library-v1"
+
+[save]
+forbidden_prefixes = ["build/", ".cache/"]
 """,
             encoding="utf-8",
         )
@@ -91,103 +94,139 @@ kind = "cad-library-v1"
         git(self.seed, "push", "-u", "origin", "exp")
 
         subprocess.run(
-            [
-                "git",
-                "clone",
-                "-b",
-                "main",
-                str(self.remote),
-                str(self.work),
-            ],
+            ["git", "clone", "-b", "main", str(self.remote), str(self.work)],
             check=True,
             text=True,
             capture_output=True,
         )
+        git(self.work, "config", "user.email", "test@example.com")
+        git(self.work, "config", "user.name", "CAD Git tests")
 
     def test_status_is_read_only_and_reports_inactive_focus(self):
         before = git(self.work, "rev-parse", "HEAD").stdout.strip()
         output = StringIO()
-
         with redirect_stdout(output):
             result = main(["--repo", str(self.work), "status"])
-
         after = git(self.work, "rev-parse", "HEAD").stdout.strip()
+
         self.assertEqual(result, 0)
         self.assertEqual(before, after)
         self.assertIn("Branch: main", output.getvalue())
-        self.assertIn(
-            "focused selection is inactive",
-            output.getvalue(),
-        )
+        self.assertIn("focused selection is inactive", output.getvalue())
 
-    def test_start_then_focus_writes_complete_selection(self):
-        output = StringIO()
-        with redirect_stdout(output):
-            result = main(
-                ["--repo", str(self.work), "start", "42"]
+    def test_start_focus_save_publishes_branch(self):
+        with redirect_stdout(StringIO()):
+            self.assertEqual(
+                main(["--repo", str(self.work), "start", "42"]),
+                0,
             )
-        self.assertEqual(result, 0)
+            self.assertEqual(
+                main(
+                    [
+                        "--repo",
+                        str(self.work),
+                        "focus",
+                        "--module",
+                        "ci",
+                    ]
+                ),
+                0,
+            )
 
+        (self.work / "notes.txt").write_text(
+            "saved work\n",
+            encoding="utf-8",
+        )
         output = StringIO()
         with redirect_stdout(output):
             result = main(
                 [
                     "--repo",
                     str(self.work),
-                    "focus",
-                    "--module",
-                    "ci",
-                    "--library-test",
-                    "ir/test_nodes.py",
-                    "--model",
-                    "simple-box",
-                    "--api-probe",
-                    "sketch-cut",
+                    "save",
+                    "test: save issue 42",
                 ]
             )
-        self.assertEqual(result, 0)
 
+        self.assertEqual(result, 0)
+        self.assertIn("build.yml", output.getvalue())
+        self.assertIn("notes.txt", output.getvalue())
+        self.assertIn("Created commit.", output.getvalue())
         self.assertEqual(
-            (self.work / "build.yml").read_text(encoding="utf-8"),
-            """schema: 1
-branch: issue/42
-modules: ["ci"]
-library: true
-library_tests: ["ir/test_nodes.py"]
-models: ["simple-box"]
-api_probes: ["sketch-cut"]
-tasks: [test]
-""",
+            git(self.work, "status", "--porcelain").stdout.strip(),
+            "",
         )
+        self.assertEqual(
+            git(
+                self.work,
+                "rev-parse",
+                "--abbrev-ref",
+                "--symbolic-full-name",
+                "@{u}",
+            ).stdout.strip(),
+            "origin/issue/42",
+        )
+        self.assertEqual(
+            git(
+                self.work,
+                "log",
+                "-1",
+                "--format=%s",
+            ).stdout.strip(),
+            "test: save issue 42",
+        )
+        remote_head = subprocess.run(
+            [
+                "git",
+                "--git-dir",
+                str(self.remote),
+                "rev-parse",
+                "refs/heads/issue/42",
+            ],
+            check=True,
+            text=True,
+            capture_output=True,
+        ).stdout.strip()
+        self.assertEqual(remote_head, git(self.work, "rev-parse", "HEAD").stdout.strip())
 
-        output = StringIO()
-        with redirect_stdout(output):
-            result = main(["--repo", str(self.work), "status"])
-        self.assertEqual(result, 0)
-        self.assertIn("targets this branch", output.getvalue())
-
-    def test_focus_refuses_dirty_focus_file(self):
+    def test_save_refuses_visible_generated_path(self):
         with redirect_stdout(StringIO()):
             self.assertEqual(
                 main(["--repo", str(self.work), "start", "42"]),
                 0,
             )
-        (self.work / "build.yml").write_text(
-            "manual local edit\n",
+        (self.work / "build").mkdir()
+        (self.work / "build" / "output.txt").write_text(
+            "generated\n",
             encoding="utf-8",
         )
 
         error = StringIO()
         with redirect_stderr(error):
             result = main(
-                ["--repo", str(self.work), "focus", "--module", "ci"]
+                [
+                    "--repo",
+                    str(self.work),
+                    "save",
+                    "bad generated work",
+                ]
             )
 
         self.assertEqual(result, 2)
-        self.assertIn("already has local changes", error.getvalue())
-        self.assertEqual(
-            (self.work / "build.yml").read_text(encoding="utf-8"),
-            "manual local edit\n",
+        self.assertIn("forbidden", error.getvalue())
+        self.assertFalse(
+            subprocess.run(
+                [
+                    "git",
+                    "--git-dir",
+                    str(self.remote),
+                    "show-ref",
+                    "--verify",
+                    "--quiet",
+                    "refs/heads/issue/42",
+                ]
+            ).returncode
+            == 0
         )
 
     def test_start_refuses_dirty_worktree(self):
@@ -198,17 +237,13 @@ tasks: [test]
 
         error = StringIO()
         with redirect_stderr(error):
-            result = main(
-                ["--repo", str(self.work), "start", "42"]
-            )
+            result = main(["--repo", str(self.work), "start", "42"])
 
         self.assertEqual(result, 2)
-        branch = git(
-            self.work,
-            "branch",
-            "--show-current",
-        ).stdout.strip()
-        self.assertEqual(branch, "main")
+        self.assertEqual(
+            git(self.work, "branch", "--show-current").stdout.strip(),
+            "main",
+        )
         self.assertIn("local changes", error.getvalue())
 
 

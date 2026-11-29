@@ -129,6 +129,59 @@ class GitRepo:
             ).stdout.strip()
         )
 
+    def changed_paths(self) -> tuple[str, ...]:
+        tracked = self._nul_paths(
+            self._git("diff", "--name-only", "-z", "HEAD").stdout
+        )
+        untracked = self._nul_paths(
+            self._git(
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+            ).stdout
+        )
+        return tuple(sorted(dict.fromkeys((*tracked, *untracked))))
+
+    def unmerged_paths(self) -> tuple[str, ...]:
+        return self._nul_paths(
+            self._git(
+                "diff",
+                "--name-only",
+                "--diff-filter=U",
+                "-z",
+            ).stdout
+        )
+
+    def commits_ahead_of_base(self, remote: str, base: str) -> int:
+        result = self._git(
+            "rev-list",
+            "--count",
+            f"{remote}/{base}..HEAD",
+            check=False,
+        )
+        if result.returncode != 0:
+            return 0
+        return int(result.stdout.strip() or "0")
+
+    def commit_and_push(
+        self,
+        *,
+        remote: str,
+        branch: str,
+        message: str,
+        create_commit: bool,
+        set_upstream: bool,
+    ) -> None:
+        if create_commit:
+            self._git("add", "--all")
+            self._git("commit", "-m", message)
+
+        if set_upstream:
+            self._git("push", "-u", remote, branch)
+        else:
+            self._git("push")
+
     def write_text(self, relative_path: str, content: str) -> None:
         path = (self.root / relative_path).resolve()
         try:
@@ -137,6 +190,9 @@ class GitRepo:
             raise GitError("configured path escapes repository root") from exc
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
+
+    def _nul_paths(self, value: str) -> tuple[str, ...]:
+        return tuple(item for item in value.split("\0") if item)
 
     def _git(
         self,

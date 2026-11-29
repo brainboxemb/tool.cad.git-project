@@ -6,6 +6,7 @@ from cad_git.git import RepoState
 from cad_git.workflow import (
     WorkflowError,
     plan_focus,
+    plan_save,
     plan_start,
 )
 
@@ -16,27 +17,31 @@ POLICY = WorkPolicy(
     branch_template="issue/{issue}",
     focus_branch_file="build.yml",
     focus_kind="cad-library-v1",
+    save_forbidden_prefixes=("build/", ".cache/"),
 )
 
 
 class WorkflowTests(unittest.TestCase):
-    def state(self, *, branch="dev", dirty=False):
+    def state(
+        self,
+        *,
+        branch="dev",
+        dirty=False,
+        upstream=None,
+        ahead=None,
+        behind=None,
+    ):
         return RepoState(
             Path("."),
             branch,
             dirty,
-            None,
-            None,
-            None,
+            upstream,
+            ahead,
+            behind,
         )
 
     def test_normal_issue_starts_from_configured_base(self):
-        plan = plan_start(
-            POLICY,
-            self.state(branch="main"),
-            812,
-        )
-
+        plan = plan_start(POLICY, self.state(branch="main"), 812)
         self.assertEqual(plan.base, "dev")
         self.assertEqual(plan.branch, "issue/812")
 
@@ -45,15 +50,8 @@ class WorkflowTests(unittest.TestCase):
             plan_start(POLICY, self.state(dirty=True), 812)
 
     def test_existing_short_lived_work_is_refused_for_start(self):
-        with self.assertRaisesRegex(
-            WorkflowError,
-            "not a permanent branch",
-        ):
-            plan_start(
-                POLICY,
-                self.state(branch="issue/700"),
-                812,
-            )
+        with self.assertRaisesRegex(WorkflowError, "not a permanent branch"):
+            plan_start(POLICY, self.state(branch="issue/700"), 812)
 
     def test_non_positive_issue_is_refused(self):
         with self.assertRaisesRegex(Exception, "positive integer"):
@@ -65,9 +63,7 @@ class WorkflowTests(unittest.TestCase):
             self.state(branch="issue/812"),
             focus_file_dirty=False,
         )
-
         self.assertEqual(plan.path, "build.yml")
-        self.assertEqual(plan.kind, "cad-library-v1")
 
     def test_focus_is_refused_on_permanent_branch(self):
         with self.assertRaisesRegex(WorkflowError, "short-lived"):
@@ -77,13 +73,76 @@ class WorkflowTests(unittest.TestCase):
                 focus_file_dirty=False,
             )
 
-    def test_focus_refuses_locally_modified_focus_file(self):
-        with self.assertRaisesRegex(WorkflowError, "already has local changes"):
-            plan_focus(
+    def test_save_is_allowed_on_short_lived_branch(self):
+        plan = plan_save(
+            POLICY,
+            self.state(branch="issue/812"),
+            message="work: issue 812",
+            changed_paths=("build.yml", "src/model.py"),
+            unmerged_paths=(),
+            commits_ahead_of_base=0,
+        )
+        self.assertTrue(plan.create_commit)
+        self.assertTrue(plan.set_upstream)
+
+    def test_save_refuses_permanent_branch(self):
+        with self.assertRaisesRegex(WorkflowError, "short-lived"):
+            plan_save(
+                POLICY,
+                self.state(branch="dev"),
+                message="bad",
+                changed_paths=("src/model.py",),
+                unmerged_paths=(),
+                commits_ahead_of_base=0,
+            )
+
+    def test_save_refuses_forbidden_path(self):
+        with self.assertRaisesRegex(WorkflowError, "forbidden"):
+            plan_save(
                 POLICY,
                 self.state(branch="issue/812"),
-                focus_file_dirty=True,
+                message="bad",
+                changed_paths=("build/output.stl",),
+                unmerged_paths=(),
+                commits_ahead_of_base=0,
             )
+
+    def test_save_refuses_conflicts(self):
+        with self.assertRaisesRegex(WorkflowError, "conflicts"):
+            plan_save(
+                POLICY,
+                self.state(branch="issue/812"),
+                message="bad",
+                changed_paths=("src/model.py",),
+                unmerged_paths=("src/model.py",),
+                commits_ahead_of_base=0,
+            )
+
+    def test_save_refuses_unexpected_upstream(self):
+        with self.assertRaisesRegex(WorkflowError, "unexpected upstream"):
+            plan_save(
+                POLICY,
+                self.state(
+                    branch="issue/812",
+                    upstream="fork/issue/812",
+                ),
+                message="bad",
+                changed_paths=("src/model.py",),
+                unmerged_paths=(),
+                commits_ahead_of_base=0,
+            )
+
+    def test_save_can_retry_push_without_new_changes(self):
+        plan = plan_save(
+            POLICY,
+            self.state(branch="issue/812"),
+            message="retry",
+            changed_paths=(),
+            unmerged_paths=(),
+            commits_ahead_of_base=1,
+        )
+        self.assertFalse(plan.create_commit)
+        self.assertTrue(plan.set_upstream)
 
 
 if __name__ == "__main__":

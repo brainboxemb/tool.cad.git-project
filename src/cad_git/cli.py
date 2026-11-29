@@ -11,7 +11,12 @@ from .focus import (
     validate_cad_library_selection,
 )
 from .git import GitError, GitRepo
-from .workflow import WorkflowError, plan_focus, plan_start
+from .workflow import (
+    WorkflowError,
+    plan_focus,
+    plan_save,
+    plan_start,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -63,6 +68,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="select API probe id (repeatable)",
     )
+
+    save = sub.add_parser(
+        "save",
+        help="commit and normally push current short-lived work",
+    )
+    save.add_argument("message", help="commit message")
     return parser
 
 
@@ -77,6 +88,8 @@ def main(argv: list[str] | None = None) -> int:
             return _start(repo, policy, args.issue)
         if args.command == "focus":
             return _focus(repo, policy, args)
+        if args.command == "save":
+            return _save(repo, policy, args.message)
         raise AssertionError(args.command)
     except (ConfigError, GitError, WorkflowError) as exc:
         print(f"cad-git: {exc}", file=sys.stderr)
@@ -128,7 +141,9 @@ def _status(repo: GitRepo, policy) -> int:
             print("Next: cad-git start <issue>")
     else:
         if state.dirty:
-            print("Next: continue this issue work; working tree has changes")
+            print("Next: continue work or cad-git save <message>")
+        elif state.ahead and state.ahead > 0:
+            print("Next: cad-git save <message> to retry publication")
         else:
             print(
                 "Next: set focus if needed, then continue this issue work"
@@ -207,6 +222,44 @@ def _focus(repo: GitRepo, policy, args) -> int:
     if selection.api_probes:
         print("API probes: " + ", ".join(selection.api_probes))
     print("Focus selection written.")
+    return 0
+
+
+def _save(repo: GitRepo, policy, message: str) -> int:
+    state = repo.state()
+    changed = repo.changed_paths()
+    unmerged = repo.unmerged_paths()
+    ahead_of_base = repo.commits_ahead_of_base(
+        policy.remote,
+        policy.default_base,
+    )
+    plan = plan_save(
+        policy,
+        state,
+        message=message,
+        changed_paths=changed,
+        unmerged_paths=unmerged,
+        commits_ahead_of_base=ahead_of_base,
+    )
+
+    if plan.changed_paths:
+        print("Saving paths:")
+        for path in plan.changed_paths:
+            print(f"  {path}")
+    else:
+        print("No new worktree changes; retrying normal push.")
+
+    repo.commit_and_push(
+        remote=plan.remote,
+        branch=plan.branch,
+        message=plan.message,
+        create_commit=plan.create_commit,
+        set_upstream=plan.set_upstream,
+    )
+
+    if plan.create_commit:
+        print("Created commit.")
+    print(f"Pushed {plan.branch} to {plan.remote}.")
     return 0
 
 

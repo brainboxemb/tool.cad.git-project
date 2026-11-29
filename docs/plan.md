@@ -8,60 +8,45 @@ The repository is the focused owner for local Git/GitHub workflow used by the
 SolidCraft/CAD repositories.
 
 Its own development model is the light main-only model proven by
-`template.cad.tool-project`:
-
-- `main` is the only permanent source branch;
-- normal maintainer work may happen directly on `main`;
-- the local unit-test gate is run before commit/push;
-- CI repeats the same tests on Windows and Ubuntu;
-- there is no permanent `dev`, `exp`, `build.yml` or merge-policy.
-
-The repository deliberately does not inherit the dependency/bootstrap/Moon
-architecture of the older generic `tool.git-project`.
+`template.cad.tool-project`.
 
 ## Implemented command slices
 
 ### Status/start
 
-Provides:
-
-- Python CLI/package;
-- `cad-git.toml` consumer policy;
-- `status`;
-- safe normal `start <issue>`;
-- dirty/short-lived starting-state refusal;
-- fast-forward-only permanent-base update;
-- existing-branch refusal.
+Provides safe work-branch creation from consumer policy.
 
 The first library-template consumer integration is accepted on
 `template.cad.library/dev` through #124.
 
 ### Focus
 
-Issue #2 adds the explicit `cad-library-v1` focus adapter.
+The explicit `cad-library-v1` adapter validates real
+module/model/API-probe/library-test paths and writes the complete branch-local
+`build.yml` contract.
 
-The adapter validates real module/model/API-probe/library-test paths, refuses
-permanent branches and locally modified focus files, and writes the full known
-`build.yml` schema instead of patching stale YAML.
+The library-template integration is accepted through #125.
+
+### Save/push
+
+Issue #3 adds `save <message>` for reviewable commit/push:
+
+- short-lived branches only;
+- changed paths shown before commit;
+- conflicts and configured forbidden paths refused;
+- expected upstream enforced;
+- normal commit/push only;
+- failed push can be retried without manufacturing another commit.
 
 ## Next work
 
-### 1 — prove focus in the library template
+### 1 — prove save in the library template
 
-Update `template.cad.library` consumer configuration and VS Code tasks to use
-the accepted focus command, with template-owned integration tests.
+Pin the new tool revision in `template.cad.library`, add the consumer save
+policy and VS Code task, and prove start -> focus -> save against a real
+temporary remote.
 
-### 2 — save/push
-
-Add a reviewable `save` path that:
-
-- shows changed files;
-- rejects unexpected/generated content according to consumer policy;
-- creates a normal commit;
-- pushes the current short-lived branch;
-- never force-pushes a permanent branch.
-
-### 3 — PR and finish
+### 2 — PR and finish
 
 Add:
 
@@ -70,7 +55,7 @@ Add:
 
 `finish` never chooses squash/merge/rebase itself.
 
-### 4 — recovery
+### 3 — recovery
 
 Add safe recovery for common user mistakes without destructive history
 rewriting.
