@@ -2,68 +2,72 @@
 
 ## Boundary
 
-`tool.cad.git-project` is a local workflow adapter between a user or Codex
-agent and Git.
-
 ```text
 human / Codex
      |
      v
    cad-git
      |
-     +--> cad-git.toml       consumer policy
+     +--> cad-git.toml
      |
-     +--> Git               inspect/start/save/push
+     +--> Git
+     |      status/start/focus/save
      |
-     +--> known focus adapter
-     |      cad-library-v1 -> complete build.yml
-     |
-     +--> GitHub            later: PR/integration actions
+     +--> GitHub CLI (gh)
+            pr
+            checks
+            comment /merge
 ```
 
-The tool does not copy the consumer's merge policy or CAD implementation.
+GitHub integration is isolated in `cad_git.github`. The rest of the workflow
+does not shell out to `gh` directly.
 
-## Save sequence
+## GitHub PR sequence
 
 ```text
-inspect current branch and changes
-   |
-   +-- permanent branch? --------------> refuse
-   +-- unresolved conflict? -----------> refuse
-   +-- forbidden visible path? --------> refuse
-   +-- unexpected upstream? -----------> refuse
-   |
-show changed paths
-   |
-stage complete current worktree
-   |
-normal commit (when changes exist)
-   |
-normal push
-   +-- no upstream -> push -u configured remote/branch
-   +-- expected upstream -> git push
+clean short-lived branch
+expected upstream, ahead=0, behind=0
+        |
+derive issue from branch_template
+        |
+existing open PR? ---- yes ---> validate + show
+        |
+        no
+        v
+refuse historical branch reuse
+read open issue title
+create PR to default_base
+body: Closes #N
 ```
 
-If commit succeeded but push failed, a later `save` with no worktree changes
-may retry the normal push when the branch still contains unpublished commits
-relative to the configured default base.
+## Finish sequence
 
-There is no force-push, reset, rebase or history rewrite in this path.
+```text
+clean synchronized issue branch
+        |
+open matching PR
+        |
+conflict? -------------> refuse
+        |
+read all PR checks
+        |
+fail/pending/cancel/no checks? -> refuse
+        |
+existing integration comment? -> no-op
+        |
+post configured integration comment
+        |
+STOP
+```
+
+There is intentionally no merge operation after the comment. The consumer's
+repository-owned merge policy remains authoritative.
 
 ## Module boundaries
 
-- `cad_git.config`: machine-readable consumer policy.
-- `cad_git.git`: all raw Git subprocess interaction.
-- `cad_git.focus`: controlled focus validation/rendering.
-- `cad_git.workflow`: pure safety/planning decisions.
-- `cad_git.cli`: argument parsing and human-readable execution.
-
-## Future slices
-
-Expected later capabilities are:
-
-1. PR open/update;
-2. policy-owned finish/integration request;
-3. safe recovery;
-4. permanent-branch synchronization and release helpers only if their consumer
-   contracts can remain clear.
+- `cad_git.config`: consumer policy and issue-branch mapping.
+- `cad_git.git`: raw Git subprocess interaction.
+- `cad_git.focus`: controlled build selection.
+- `cad_git.github`: official `gh` command adapter.
+- `cad_git.workflow`: pure safety/planning rules.
+- `cad_git.cli`: user-facing orchestration.

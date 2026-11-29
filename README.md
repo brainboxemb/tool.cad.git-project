@@ -1,64 +1,41 @@
 # tool.cad.git-project
 
-Small local Git/GitHub workflow tooling for the SolidCraft/CAD repository
+Small safe local Git/GitHub workflow tooling for the SolidCraft/CAD repository
 family.
-
-The tool exists so a user or local Codex agent can work with repository policy
-without having to remember low-level Git sequences. Repository-specific policy
-stays with the consumer; this repository owns the safe executable workflow.
-
-This repository itself follows the light main-only CAD tool model proven in
-`template.cad.tool-project`.
 
 Current commands:
 
-- `cad-git status`;
-- `cad-git start <issue>`;
-- `cad-git focus ...`;
-- `cad-git save <message>`.
+```text
+cad-git status
+cad-git start <issue>
+cad-git focus ...
+cad-git save <message>
+cad-git pr
+cad-git finish
+```
 
-## Consumer configuration
+Git-only commands require Python 3.11+ and Git. `pr` and `finish` also
+require the official authenticated GitHub CLI:
 
-A Forge/library-style consumer can use:
+```text
+gh auth login
+```
+
+A library consumer configures its own policy, including:
 
 ```toml
-schema_version = 1
-
-[work]
-default_base = "dev"
-permanent_branches = ["main", "dev", "exp"]
-branch_template = "issue/{issue}"
-remote = "origin"
-
-[focus]
-branch_file = "build.yml"
-kind = "cad-library-v1"
-
-[save]
-forbidden_prefixes = ["build/", ".cache/"]
+[github]
+integration_comment = "/merge"
 ```
 
-## Normal local flow
+`pr` only works from a clean, fully pushed issue branch and creates/reuses the
+matching PR to the configured base.
 
-```powershell
-cad-git status
-cad-git start 812
-cad-git focus --module ci
-# edit/test
-cad-git save "work: issue 812"
-```
+`finish` verifies that the PR exists, is not conflicting, and has only
+`pass`/`skipping` checks. It then posts the configured integration comment.
+It never calls `gh pr merge`, auto-merge or a merge API.
 
-`save` lists the paths it will record, refuses permanent branches,
-conflicts, forbidden visible paths and unexpected upstreams, then uses a normal
-commit and normal push. It never force-pushes or rewrites history.
+Each slice is proved on `template.cad.library/dev` before stable template and
+Forge adoption.
 
-If the commit succeeded but the push failed, running `save` again may retry
-publication of the already-local commit.
-
-## Template-first adoption
-
-Each command slice is proved on `template.cad.library/dev` before the complete
-workflow is promoted to stable template `main` and only then adopted by Forge.
-
-See `AGENTS.md`, `docs/requirements.md`, `docs/architecture.md`,
-`docs/development.md` and `docs/plan.md`.
+See `docs/requirements.md`, `docs/architecture.md` and `docs/plan.md`.

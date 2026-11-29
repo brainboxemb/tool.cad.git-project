@@ -2,77 +2,48 @@
 
 ## R1 — user-facing workflow
 
-The tool must expose a small command surface that describes user intent rather
-than requiring the user to remember low-level Git command sequences.
-
-People and local Codex agents should use the same commands.
+People and local Codex agents use the same intent-level commands instead of
+remembering low-level Git/GitHub sequences.
 
 ## R2 — consumer-owned policy
 
-Branch names, permanent lanes and other repository-specific policy are supplied
-by the consumer through a small machine-readable contract.
+Branch names, permanent lanes, focus rules, save exclusions and integration
+comment remain consumer-owned machine-readable policy.
 
-The tool must not infer executable policy from prose documentation.
+## R3 — preserve work/history
 
-## R3 — preserve work
+Normal commands must not discard local changes, force-push, rebase shared
+permanent branches or choose a merge method.
 
-Normal commands must not discard local changes, rewrite shared history or hide
-ambiguous state.
+## R4 — GitHub handoff
 
-Dirty or conflicting states are refused when an operation could overwrite or
-misplace that work.
+`pr` and `finish` additionally require the authenticated official GitHub CLI
+(`gh`).
 
-## R4 — permanent branches
+`pr` requires a clean, fully pushed issue branch and creates/reuses only the
+matching PR to the configured default base.
 
-A permanent branch may be updated from its configured remote counterpart only
-through a fast-forward local update.
+`finish` requires:
 
-The tool must not rebase or force-update a permanent branch.
+- the same clean, synchronized branch;
+- an open matching PR;
+- no reported merge conflict;
+- at least one CI check;
+- every check bucket to be `pass` or `skipping`.
 
-## R5 — integration ownership
+It then posts only `github.integration_comment`. It must never invoke GitHub
+merge, auto-merge, squash, rebase or merge-commit selection itself.
 
-The tool may eventually request a consumer repository's policy-owned integration
-command, such as `/merge`.
+## R5 — platform/runtime
 
-It must not independently choose squash, merge commit or rebase.
+Git-only commands require Python 3.11+ and Git. GitHub commands additionally
+require `gh`.
 
-## R6 — focused build configuration
+## R6 — current command surface
 
-A consumer may configure a branch-local focus file and an explicit focus
-adapter kind.
-
-The initial `cad-library-v1` adapter validates selected repository owners and
-writes the complete known schema. It is not a generic YAML editor.
-
-## R7 — save/push
-
-`save` is allowed only on short-lived branches.
-
-It must:
-
-- show changed paths before committing;
-- refuse unresolved conflicts;
-- refuse consumer-configured forbidden path prefixes;
-- use normal commit and normal push semantics;
-- set an upstream only when absent;
-- refuse an unexpected existing upstream;
-- permit retrying a failed normal push when the commit already exists locally;
-- never force-push or rewrite history.
-
-## R8 — platform/runtime
-
-Windows and POSIX development are first-class.
-
-Python 3.11+ and Git are the only initial runtime prerequisites. The runtime has
-no third-party Python package dependency.
-
-## R9 — accepted command slices
-
-The command surface contains:
-
-- `status`;
-- `start <issue>`;
-- `focus` for `cad-library-v1`;
-- `save <message>`;
-- consumer TOML configuration;
-- unit tests and real temporary-Git integration tests.
+- `status`
+- `start <issue>`
+- `focus`
+- `save <message>`
+- `pr`
+- `finish`

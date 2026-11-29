@@ -35,6 +35,13 @@ class SavePlan:
     set_upstream: bool
 
 
+@dataclass(frozen=True)
+class GitHubHandoffPlan:
+    branch: str
+    base: str
+    issue: int
+
+
 def plan_start(
     policy: WorkPolicy,
     state: RepoState,
@@ -148,6 +155,45 @@ def plan_save(
         changed_paths=changed_paths,
         create_commit=create_commit,
         set_upstream=state.upstream is None,
+    )
+
+
+def plan_github_handoff(
+    policy: WorkPolicy,
+    state: RepoState,
+) -> GitHubHandoffPlan:
+    if state.branch in policy.permanent_branches:
+        raise WorkflowError(
+            "GitHub handoff is only allowed on a short-lived work branch"
+        )
+    if state.dirty:
+        raise WorkflowError(
+            "working tree has local changes; save the work before GitHub handoff"
+        )
+
+    expected_upstream = f"{policy.remote}/{state.branch}"
+    if state.upstream != expected_upstream:
+        raise WorkflowError(
+            f"branch must be pushed to {expected_upstream!r} before GitHub handoff"
+        )
+    if state.ahead is None or state.behind is None:
+        raise WorkflowError("cannot determine branch synchronization state")
+    if state.ahead != 0 or state.behind != 0:
+        raise WorkflowError(
+            f"branch is not synchronized with {expected_upstream}: "
+            f"ahead {state.ahead}, behind {state.behind}"
+        )
+
+    issue = policy.issue_for_branch(state.branch)
+    if issue is None:
+        raise WorkflowError(
+            f"branch {state.branch!r} does not match configured issue template"
+        )
+
+    return GitHubHandoffPlan(
+        branch=state.branch,
+        base=policy.default_base,
+        issue=issue,
     )
 
 

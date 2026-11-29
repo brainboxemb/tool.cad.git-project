@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import re
 import tomllib
 
 
@@ -18,6 +19,7 @@ class WorkPolicy:
     focus_branch_file: str | None = None
     focus_kind: str | None = None
     save_forbidden_prefixes: tuple[str, ...] = ()
+    github_integration_comment: str | None = None
 
     def branch_for_issue(self, issue: int) -> str:
         if issue <= 0:
@@ -28,6 +30,18 @@ class WorkPolicy:
                 f"branch_template produced an invalid branch name: {branch!r}"
             )
         return branch
+
+    def issue_for_branch(self, branch: str) -> int | None:
+        escaped = re.escape(self.branch_template)
+        escaped_placeholder = re.escape("{issue}")
+        pattern = escaped.replace(
+            escaped_placeholder,
+            r"(?P<issue>[1-9][0-9]*)",
+        )
+        match = re.fullmatch(pattern, branch)
+        if match is None:
+            return None
+        return int(match.group("issue"))
 
 
 def load_policy(repo_root: Path) -> WorkPolicy:
@@ -47,6 +61,15 @@ def load_policy(repo_root: Path) -> WorkPolicy:
 
     default_base = _required_string(work, "default_base")
     branch_template = _required_string(work, "branch_template")
+    if branch_template.count("{issue}") != 1:
+        raise ConfigError(
+            "work.branch_template must contain exactly one {issue} placeholder"
+        )
+    try:
+        branch_template.format(issue=1)
+    except (KeyError, ValueError) as exc:
+        raise ConfigError("work.branch_template contains unsupported formatting") from exc
+
     remote = work.get("remote", "origin")
     if not isinstance(remote, str) or not remote.strip():
         raise ConfigError("work.remote must be a non-empty string")
@@ -97,6 +120,18 @@ def load_policy(repo_root: Path) -> WorkPolicy:
         )
     )
 
+    github = data.get("github", {})
+    if not isinstance(github, dict):
+        raise ConfigError("[github] must be a table when present")
+    integration_comment = github.get("integration_comment")
+    if integration_comment is not None and (
+        not isinstance(integration_comment, str)
+        or not integration_comment.strip()
+    ):
+        raise ConfigError("github.integration_comment must be a non-empty string")
+    if isinstance(integration_comment, str):
+        integration_comment = integration_comment.strip()
+
     return WorkPolicy(
         default_base=default_base,
         permanent_branches=tuple(permanent),
@@ -105,6 +140,7 @@ def load_policy(repo_root: Path) -> WorkPolicy:
         focus_branch_file=focus_branch_file,
         focus_kind=focus_kind,
         save_forbidden_prefixes=forbidden_prefixes,
+        github_integration_comment=integration_comment,
     )
 
 

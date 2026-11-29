@@ -11,9 +11,11 @@ from .focus import (
     validate_cad_library_selection,
 )
 from .git import GitError, GitRepo
+from .github import GitHubCli, GitHubError, PullRequest
 from .workflow import (
     WorkflowError,
     plan_focus,
+    plan_github_handoff,
     plan_save,
     plan_start,
 )
@@ -39,41 +41,23 @@ def build_parser() -> argparse.ArgumentParser:
         "focus",
         help="write safe branch-local CAD build selection",
     )
-    focus.add_argument(
-        "--module",
-        action="append",
-        default=[],
-        help="select module id (repeatable)",
-    )
-    focus.add_argument(
-        "--library",
-        action="store_true",
-        help="select the library owner",
-    )
-    focus.add_argument(
-        "--library-test",
-        action="append",
-        default=[],
-        help="select path below cadlib/tests (repeatable)",
-    )
-    focus.add_argument(
-        "--model",
-        action="append",
-        default=[],
-        help="select model owner id (repeatable)",
-    )
-    focus.add_argument(
-        "--api-probe",
-        action="append",
-        default=[],
-        help="select API probe id (repeatable)",
-    )
+    focus.add_argument("--module", action="append", default=[])
+    focus.add_argument("--library", action="store_true")
+    focus.add_argument("--library-test", action="append", default=[])
+    focus.add_argument("--model", action="append", default=[])
+    focus.add_argument("--api-probe", action="append", default=[])
 
     save = sub.add_parser(
         "save",
         help="commit and normally push current short-lived work",
     )
     save.add_argument("message", help="commit message")
+
+    sub.add_parser("pr", help="open or show the issue pull request")
+    sub.add_parser(
+        "finish",
+        help="request policy-owned integration for a green pull request",
+    )
     return parser
 
 
@@ -90,8 +74,12 @@ def main(argv: list[str] | None = None) -> int:
             return _focus(repo, policy, args)
         if args.command == "save":
             return _save(repo, policy, args.message)
+        if args.command == "pr":
+            return _pr(repo, policy)
+        if args.command == "finish":
+            return _finish(repo, policy)
         raise AssertionError(args.command)
-    except (ConfigError, GitError, WorkflowError) as exc:
+    except (ConfigError, GitError, GitHubError, WorkflowError) as exc:
         print(f"cad-git: {exc}", file=sys.stderr)
         return 2
 
@@ -122,9 +110,7 @@ def _status(repo: GitRepo, policy) -> int:
                 "has no readable branch marker"
             )
         elif focus == state.branch:
-            print(
-                f"Focus: {policy.focus_branch_file} targets this branch"
-            )
+            print(f"Focus: {policy.focus_branch_file} targets this branch")
         else:
             print(
                 f"Focus: {policy.focus_branch_file} targets {focus}; "
@@ -133,10 +119,7 @@ def _status(repo: GitRepo, policy) -> int:
 
     if state.branch in policy.permanent_branches:
         if state.dirty:
-            print(
-                "Next: preserve the local changes before starting "
-                "or switching work"
-            )
+            print("Next: preserve local changes before switching work")
         else:
             print("Next: cad-git start <issue>")
     else:
@@ -144,10 +127,10 @@ def _status(repo: GitRepo, policy) -> int:
             print("Next: continue work or cad-git save <message>")
         elif state.ahead and state.ahead > 0:
             print("Next: cad-git save <message> to retry publication")
+        elif state.upstream:
+            print("Next: cad-git pr")
         else:
-            print(
-                "Next: set focus if needed, then continue this issue work"
-            )
+            print("Next: continue work, then cad-git save <message>")
     return 0
 
 
@@ -156,19 +139,13 @@ def _start(repo: GitRepo, policy, issue: int) -> int:
     plan = plan_start(policy, state, issue)
 
     if repo.branch_exists_local(plan.branch):
-        raise WorkflowError(
-            f"local branch {plan.branch!r} already exists"
-        )
+        raise WorkflowError(f"local branch {plan.branch!r} already exists")
     if repo.branch_exists_remote(plan.remote, plan.branch):
         raise WorkflowError(
             f"remote branch {plan.remote}/{plan.branch} already exists"
         )
 
-    repo.update_base_and_create_branch(
-        plan.remote,
-        plan.base,
-        plan.branch,
-    )
+    repo.update_base_and_create_branch(plan.remote, plan.base, plan.branch)
 
     print(f"Issue: #{plan.issue}")
     print(f"Base: {plan.base}")
@@ -180,8 +157,7 @@ def _start(repo: GitRepo, policy, issue: int) -> int:
         target = focus if focus is not None else "no branch"
         print(
             f"Focus note: {policy.focus_branch_file} currently targets "
-            f"{target}; use cad-git focus to create this issue's "
-            "selection."
+            f"{target}; use cad-git focus to create this issue's selection."
         )
     return 0
 
@@ -202,25 +178,12 @@ def _focus(repo: GitRepo, policy, args) -> int:
         api_probes=args.api_probe,
     )
 
-    if plan.kind == "cad-library-v1":
-        validate_cad_library_selection(repo.root, selection)
-        content = render_cad_library_v1(plan.branch, selection)
-    else:
-        raise WorkflowError(f"unsupported focus kind: {plan.kind}")
-
+    validate_cad_library_selection(repo.root, selection)
+    content = render_cad_library_v1(plan.branch, selection)
     repo.write_text(plan.path, content)
 
     print(f"Focus file: {plan.path}")
     print(f"Branch: {plan.branch}")
-    if selection.modules:
-        print("Modules: " + ", ".join(selection.modules))
-    print(f"Library: {'yes' if selection.library else 'no'}")
-    if selection.library_tests:
-        print("Library tests: " + ", ".join(selection.library_tests))
-    if selection.models:
-        print("Models: " + ", ".join(selection.models))
-    if selection.api_probes:
-        print("API probes: " + ", ".join(selection.api_probes))
     print("Focus selection written.")
     return 0
 
@@ -228,18 +191,16 @@ def _focus(repo: GitRepo, policy, args) -> int:
 def _save(repo: GitRepo, policy, message: str) -> int:
     state = repo.state()
     changed = repo.changed_paths()
-    unmerged = repo.unmerged_paths()
-    ahead_of_base = repo.commits_ahead_of_base(
-        policy.remote,
-        policy.default_base,
-    )
     plan = plan_save(
         policy,
         state,
         message=message,
         changed_paths=changed,
-        unmerged_paths=unmerged,
-        commits_ahead_of_base=ahead_of_base,
+        unmerged_paths=repo.unmerged_paths(),
+        commits_ahead_of_base=repo.commits_ahead_of_base(
+            policy.remote,
+            policy.default_base,
+        ),
     )
 
     if plan.changed_paths:
@@ -261,6 +222,95 @@ def _save(repo: GitRepo, policy, message: str) -> int:
         print("Created commit.")
     print(f"Pushed {plan.branch} to {plan.remote}.")
     return 0
+
+
+def _pr(repo: GitRepo, policy) -> int:
+    plan = plan_github_handoff(policy, repo.state())
+    github = GitHubCli(repo.root)
+    prs = github.list_prs(plan.branch)
+    open_pr = _single_open_pr(prs)
+
+    if open_pr is not None:
+        _validate_pr(open_pr, plan.branch, plan.base)
+        print(f"Pull request: {open_pr.url}")
+        return 0
+    if prs:
+        raise WorkflowError(
+            "this branch already has a closed or merged pull request; "
+            "do not reuse the work branch"
+        )
+
+    issue = github.issue(plan.issue)
+    if issue.state != "OPEN":
+        raise WorkflowError(f"issue #{plan.issue} is not open")
+
+    url = github.create_pr(
+        base=plan.base,
+        head=plan.branch,
+        title=issue.title,
+        body=f"Closes #{plan.issue}",
+    )
+    print(f"Pull request: {url}")
+    return 0
+
+
+def _finish(repo: GitRepo, policy) -> int:
+    plan = plan_github_handoff(policy, repo.state())
+    command = policy.github_integration_comment
+    if not command:
+        raise WorkflowError(
+            "consumer does not configure github.integration_comment"
+        )
+
+    github = GitHubCli(repo.root)
+    open_pr = _single_open_pr(github.list_prs(plan.branch))
+    if open_pr is None:
+        raise WorkflowError("no open pull request exists for this branch")
+    _validate_pr(open_pr, plan.branch, plan.base)
+
+    detail = github.pr(open_pr.number)
+    if detail.mergeable == "CONFLICTING":
+        raise WorkflowError("pull request has merge conflicts")
+
+    checks = github.checks(open_pr.number)
+    if not checks:
+        raise WorkflowError("pull request has no CI checks yet")
+    bad = tuple(
+        check
+        for check in checks
+        if check.bucket not in {"pass", "skipping"}
+    )
+    if bad:
+        summary = ", ".join(
+            f"{check.name}={check.bucket}" for check in bad
+        )
+        raise WorkflowError("pull request checks are not green: " + summary)
+
+    if any(comment.strip() == command for comment in detail.comments):
+        print(f"Integration already requested on PR #{open_pr.number}.")
+        return 0
+
+    github.comment(open_pr.number, command)
+    print(
+        f"Requested policy-owned integration on PR #{open_pr.number}: "
+        f"{command}"
+    )
+    return 0
+
+
+def _single_open_pr(prs: tuple[PullRequest, ...]) -> PullRequest | None:
+    open_prs = tuple(pr for pr in prs if pr.state == "OPEN")
+    if len(open_prs) > 1:
+        raise WorkflowError("multiple open pull requests use this branch")
+    return open_prs[0] if open_prs else None
+
+
+def _validate_pr(pr: PullRequest, branch: str, base: str) -> None:
+    if pr.head != branch or pr.base != base:
+        raise WorkflowError(
+            f"pull request #{pr.number} targets {pr.head} -> {pr.base}; "
+            f"expected {branch} -> {base}"
+        )
 
 
 if __name__ == "__main__":

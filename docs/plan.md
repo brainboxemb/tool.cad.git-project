@@ -4,71 +4,48 @@ This file is the current source of truth for unfinished work in this repository.
 
 ## Current baseline
 
-The repository is the focused owner for local Git/GitHub workflow used by the
-SolidCraft/CAD repositories.
-
-Its own development model is the light main-only model proven by
+The repository uses the light main-only development model proven by
 `template.cad.tool-project`.
 
 ## Implemented command slices
 
 ### Status/start
 
-Provides safe work-branch creation from consumer policy.
-
-The first library-template consumer integration is accepted on
-`template.cad.library/dev` through #124.
+Safe issue work-branch creation from consumer policy.
 
 ### Focus
 
-The explicit `cad-library-v1` adapter validates real
-module/model/API-probe/library-test paths and writes the complete branch-local
-`build.yml` contract.
-
-The library-template integration is accepted through #125.
+Controlled `cad-library-v1` branch-local build selection.
 
 ### Save/push
 
-Issue #3 adds `save <message>` for reviewable commit/push:
+Reviewable normal commit/push on a short-lived branch. Accepted in the library
+template through #126.
 
-- short-lived branches only;
-- changed paths shown before commit;
-- conflicts and configured forbidden paths refused;
-- expected upstream enforced;
-- normal commit/push only;
-- failed push can be retried without manufacturing another commit.
+### PR/finish
+
+Issue #4 adds the GitHub handoff through the official `gh` CLI.
+
+`pr` creates/reuses the issue PR after verifying all work is pushed.
+
+`finish` validates the matching PR and green checks, then posts only the
+consumer-configured integration comment. For the library template that is
+`/merge`. The tool never chooses or performs the merge.
 
 ## Next work
 
-### 1 — prove save in the library template
+### 1 — prove PR/finish in the library template
 
-Pin the new tool revision in `template.cad.library`, add the consumer save
-policy and VS Code task, and prove start -> focus -> save against a real
-temporary remote.
+Pin this accepted tool slice, configure `/merge`, expose VS Code tasks and
+prove the GitHub adapter contract without creating test PRs in CI.
 
-### 2 — PR and finish
+### 2 — recovery
 
-Add:
-
-- `pr` for opening/updating the consumer PR;
-- `finish` for requesting the consumer's policy-owned integration path.
-
-`finish` never chooses squash/merge/rebase itself.
-
-### 3 — recovery
-
-Add safe recovery for common user mistakes without destructive history
+Add safe recovery for common local Git mistakes without destructive history
 rewriting.
 
 ## Integration gate before Forge
 
-The complete local workflow is proven on `template.cad.library/dev` first.
-
-After the necessary command surface is accepted:
-
-1. promote the accepted template integration from `dev` to stable `main`;
-2. only then adopt that stable template pattern in
-   `lib.py.solidcraft.forge`.
-
-Forge must not be the first consumer of new reusable library-repository
-infrastructure.
+Keep proving command slices on `template.cad.library/dev`. After recovery is
+accepted, promote the complete template developer workflow once to stable
+`main`, then adopt it in Forge.
