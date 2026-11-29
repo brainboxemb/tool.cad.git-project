@@ -125,11 +125,13 @@ def _relative_path(value: object, field: str) -> str:
 
 
 def _relative_prefix(value: str, field: str) -> str:
-    normalized = value.replace("\\", "/").strip().lstrip("./")
+    normalized = value.replace("\\", "/").strip()
+    if normalized.startswith("./"):
+        normalized = normalized[2:]
     if not normalized:
         raise ConfigError(f"{field} must contain non-empty relative paths")
     path = Path(normalized.rstrip("/"))
     if path.is_absolute() or ".." in path.parts:
         raise ConfigError(f"{field} must remain inside the repository")
     result = path.as_posix()
-    return result + "/" if value.replace("\\", "/").rstrip().endswith("/") else result
+    return result + "/" if normalized.endswith("/") else result
