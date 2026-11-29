@@ -14,8 +14,14 @@ human / Codex
      |      status/start/focus/save/recover
      |
      +--> GitHub CLI (gh)
-            pr/checks/comment /merge
+     |      pr/checks/comment /merge
+     |
+     +--> repository release module
+            /release vX.Y.Z -> annotated stable tag
 ```
+
+Consumer Git workflow policy remains separate from this repository's own light
+main-only development/release model.
 
 ## Recovery: accidental permanent-branch edits
 
@@ -40,10 +46,6 @@ apply stash --index
    +--> retain stash backup and stop
 ```
 
-The issue branch is based on the configured normal development base, not on the
-accidental source lane. For Forge/library policy this means recovered work is
-based on current `dev`.
-
 ## Recovery: clean synchronization
 
 ```text
@@ -61,6 +63,28 @@ ahead/behind?
 
 There is no merge/rebase/reset fallback.
 
+## Stable distribution
+
+```text
+/release vX.Y.Z
+      |
+authorized issue comment workflow
+      |
+install + normal unit-test gate
+      |
+cad_git.release
+  - exact command
+  - pyproject version match
+  - HEAD == origin/main
+  - existing same annotated tag -> no-op
+      |
+annotated tag
+      |
+push only refs/tags/vX.Y.Z
+```
+
+Release does not create source commits.
+
 ## Module boundaries
 
 - `cad_git.config`: consumer policy and issue mapping.
@@ -68,4 +92,5 @@ There is no merge/rebase/reset fallback.
 - `cad_git.focus`: controlled build selection.
 - `cad_git.github`: official `gh` adapter.
 - `cad_git.workflow`: pure safety/planning rules.
-- `cad_git.cli`: user-facing orchestration.
+- `cad_git.release`: repository-local stable tag validation/publication.
+- `cad_git.cli`: user-facing consumer-workflow orchestration.

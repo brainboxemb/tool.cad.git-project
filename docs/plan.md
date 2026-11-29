@@ -4,19 +4,19 @@ This file contains only unfinished work.
 
 ## Stable distribution
 
-Prepare a stable tool version for library/Forge consumers.
+After issue #6 is green on `main`:
 
-- decide the light repository release/tag path using the matching tool template;
-- publish a stable version only from a green `main`;
-- update consumer templates to use that stable version instead of an arbitrary
-  moving-main SHA.
+1. publish annotated tag `v0.1.0` using the repository-owned release command;
+2. verify the tag resolves to the current green `main`.
 
 ## Consumer checkpoint
 
-After the stable version exists:
+After `v0.1.0` exists:
 
-- qualify it in `template.cad.library`;
-- keep Forge adoption blocked until the template's stable `main` is green.
+1. replace the temporary raw-SHA pin in `template.cad.library/dev` with
+   `v0.1.0`;
+2. qualify the developer workflow against that stable tag;
+3. keep Forge adoption blocked until the template's stable `main` is green.
 
 No new command surface is currently planned unless a consumer acceptance test
 exposes a missing workflow operation.

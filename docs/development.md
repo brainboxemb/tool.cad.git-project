@@ -31,6 +31,25 @@ CI evidence before it reaches `main`.
 
 That is an exception path. Do not turn it into a permanent `dev` branch.
 
+## Stable release
+
+The project uses the light release contract from
+`template.cad.tool-project`.
+
+After the intended static version is committed and `main` CI is green,
+comment on the release issue:
+
+```text
+/release v0.1.0
+```
+
+The repository-owned Release workflow reruns the cheap unit-test gate and
+creates only the annotated tag when the command version matches
+`pyproject.toml` and the checkout is current `main`.
+
+Repeating the same command is safe when that tag already points to the same
+commit.
+
 ## Consumer testing
 
 Changes to workflow semantics should be covered at two levels where relevant:
@@ -38,10 +57,8 @@ Changes to workflow semantics should be covered at two levels where relevant:
 1. pure/unit tests for decision and configuration behavior;
 2. temporary real-Git repository tests for observable Git behavior.
 
-A consumer-specific integration pattern is not complete merely because these
-package tests pass. For Forge/library use, the configuration and VS Code
-integration must also be proven in `template.cad.library` before Forge adopts
-it.
+Forge/library integration remains template-first in
+`template.cad.library`.
 
 ## Fix-forward rule
 

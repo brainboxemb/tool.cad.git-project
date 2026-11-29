@@ -55,3 +55,20 @@ require `gh`.
 - `pr`
 - `finish`
 - `recover [--issue N]`
+
+## R8 — stable distribution
+
+This repository follows the light main-only release contract proven in
+`template.cad.tool-project`.
+
+A stable release command `/release vX.Y.Z`:
+
+- runs the normal cheap test gate;
+- must match the static project version;
+- must target current remote `main`;
+- creates and pushes one annotated Git tag;
+- is idempotent for the same tag/commit;
+- refuses a conflicting existing tag.
+
+It does not introduce a release branch, integrated promotion workflow or
+GitHub Release artifact.

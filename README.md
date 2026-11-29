@@ -26,8 +26,9 @@ If you accidentally edit while still on `main` or `dev`:
 cad-git recover --issue 812
 ```
 
-The tool stashes tracked/untracked work, creates `issue/812` from updated
-`dev`, reapplies the work, and drops the recovery stash only after success.
+The tool preserves tracked/untracked work, creates the issue branch from the
+configured current development base, reapplies the work and removes the
+recovery stash only after success.
 
 For a clean branch that is merely behind its expected remote:
 
@@ -44,5 +45,17 @@ GitHub `pr`/`finish` additionally require authenticated official `gh`.
 `finish` only posts the consumer-configured integration comment such as
 `/merge`; it never performs the merge itself.
 
-Each command slice is proved on `template.cad.library/dev` before stable
-template and Forge adoption.
+## Stable distribution
+
+This repository follows the light tool release contract. With version metadata
+already committed on green `main`, comment on the release issue:
+
+```text
+/release v0.1.0
+```
+
+The Release workflow reruns the unit tests and creates an annotated stable tag
+only when that command matches `pyproject.toml` and current remote `main`.
+
+Consumer integration is still proved in `template.cad.library` before Forge
+adoption.
