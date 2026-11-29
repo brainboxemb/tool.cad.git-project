@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+import re
+import subprocess
+
+
+class GitError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class RepoState:
+    root: Path
+    branch: str
+    dirty: bool
+    upstream: str | None
+    ahead: int | None
+    behind: int | None
+
+
+class GitRepo:
+    def __init__(self, root: Path):
+        self.root = root
+
+    @classmethod
+    def discover(cls, start: Path) -> "GitRepo":
+        result = _run(
+            ["git", "-C", str(start), "rev-parse", "--show-toplevel"],
+            check=True,
+        )
+        return cls(Path(result.stdout.strip()).resolve())
+
+    def state(self) -> RepoState:
+        branch = self._git("branch", "--show-current").stdout.strip()
+        if not branch:
+            raise GitError(
+                "detached HEAD is not supported; switch to a branch first"
+            )
+
+        dirty = bool(self._git("status", "--porcelain").stdout.strip())
+        upstream_result = self._git(
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{u}",
+            check=False,
+        )
+
+        if upstream_result.returncode == 0:
+            upstream = upstream_result.stdout.strip()
+            counts = self._git(
+                "rev-list",
+                "--left-right",
+                "--count",
+                "HEAD...@{u}",
+            ).stdout.split()
+            ahead, behind = (int(counts[0]), int(counts[1]))
+        else:
+            upstream = None
+            ahead = behind = None
+
+        return RepoState(
+            root=self.root,
+            branch=branch,
+            dirty=dirty,
+            upstream=upstream,
+            ahead=ahead,
+            behind=behind,
+        )
+
+    def branch_exists_local(self, branch: str) -> bool:
+        return (
+            self._git(
+                "show-ref",
+                "--verify",
+                "--quiet",
+                f"refs/heads/{branch}",
+                check=False,
+            ).returncode
+            == 0
+        )
+
+    def branch_exists_remote(self, remote: str, branch: str) -> bool:
+        return (
+            self._git(
+                "ls-remote",
+                "--exit-code",
+                "--heads",
+                remote,
+                branch,
+                check=False,
+            ).returncode
+            == 0
+        )
+
+    def update_base_and_create_branch(
+        self,
+        remote: str,
+        base: str,
+        branch: str,
+    ) -> None:
+        self._git("fetch", remote, base)
+        self._git("switch", base)
+        self._git("merge", "--ff-only", f"{remote}/{base}")
+        self._git("switch", "-c", branch)
+
+    def focus_branch(self, relative_path: str | None) -> str | None:
+        if not relative_path:
+            return None
+        path = self.root / relative_path
+        if not path.is_file():
+            return None
+        pattern = re.compile(
+            r"^\s*branch\s*:\s*([^#\s]+)",
+            re.MULTILINE,
+        )
+        match = pattern.search(path.read_text(encoding="utf-8"))
+        return match.group(1) if match else None
+
+    def _git(
+        self,
+        *args: str,
+        check: bool = True,
+    ) -> subprocess.CompletedProcess[str]:
+        return _run(
+            ["git", "-C", str(self.root), *args],
+            check=check,
+        )
+
+
+def _run(
+    args: list[str],
+    *,
+    check: bool,
+) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(args, text=True, capture_output=True)
+    if check and result.returncode != 0:
+        detail = (
+            result.stderr.strip()
+            or result.stdout.strip()
+            or "git command failed"
+        )
+        raise GitError(detail)
+    return result
