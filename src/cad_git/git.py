@@ -106,6 +106,46 @@ class GitRepo:
         self._git("merge", "--ff-only", f"{remote}/{base}")
         self._git("switch", "-c", branch)
 
+    def fetch(self, remote: str) -> None:
+        self._git("fetch", remote)
+
+    def fast_forward(self, upstream: str) -> None:
+        self._git("merge", "--ff-only", upstream)
+
+    def stash_work(self, message: str) -> str:
+        self._git(
+            "stash",
+            "push",
+            "--include-untracked",
+            "--message",
+            message,
+        )
+        return self._git("rev-parse", "stash@{0}").stdout.strip()
+
+    def apply_stash(self, stash_sha: str) -> None:
+        self._git("stash", "apply", "--index", stash_sha)
+
+    def drop_stash_if_top(self, stash_sha: str) -> bool:
+        current = self._git(
+            "rev-parse",
+            "stash@{0}",
+            check=False,
+        )
+        if current.returncode != 0:
+            return False
+        if current.stdout.strip() != stash_sha:
+            return False
+        self._git("stash", "drop", "stash@{0}")
+        return True
+
+    def stash_list(self) -> tuple[str, ...]:
+        result = self._git(
+            "stash",
+            "list",
+            "--format=%H",
+        )
+        return tuple(line for line in result.stdout.splitlines() if line)
+
     def focus_branch(self, relative_path: str | None) -> str | None:
         if not relative_path:
             return None

@@ -42,6 +42,22 @@ class GitHubHandoffPlan:
     issue: int
 
 
+@dataclass(frozen=True)
+class RecoverIssuePlan:
+    source_branch: str
+    base: str
+    branch: str
+    remote: str
+    issue: int
+
+
+@dataclass(frozen=True)
+class RecoverSyncPlan:
+    branch: str
+    upstream: str
+    action: str
+
+
 def plan_start(
     policy: WorkPolicy,
     state: RepoState,
@@ -194,6 +210,87 @@ def plan_github_handoff(
         branch=state.branch,
         base=policy.default_base,
         issue=issue,
+    )
+
+
+def plan_recover_issue(
+    policy: WorkPolicy,
+    state: RepoState,
+    *,
+    issue: int,
+    unmerged_paths: tuple[str, ...],
+) -> RecoverIssuePlan:
+    if state.branch not in policy.permanent_branches:
+        raise WorkflowError(
+            "recover --issue is only for accidental work on a permanent branch"
+        )
+    if not state.dirty:
+        raise WorkflowError(
+            "working tree is clean; there is no accidental work to move"
+        )
+    if unmerged_paths:
+        raise WorkflowError(
+            "unresolved merge conflicts must be reviewed manually before recovery"
+        )
+
+    branch = policy.branch_for_issue(issue)
+    return RecoverIssuePlan(
+        source_branch=state.branch,
+        base=policy.default_base,
+        branch=branch,
+        remote=policy.remote,
+        issue=issue,
+    )
+
+
+def plan_recover_sync(
+    policy: WorkPolicy,
+    state: RepoState,
+) -> RecoverSyncPlan:
+    if state.dirty:
+        if state.branch in policy.permanent_branches:
+            raise WorkflowError(
+                "permanent branch has local changes; use recover --issue <N> "
+                "to preserve them on a work branch"
+            )
+        raise WorkflowError(
+            "short-lived branch has local changes; continue or save that work"
+        )
+
+    expected_upstream = f"{policy.remote}/{state.branch}"
+    if state.upstream != expected_upstream:
+        raise WorkflowError(
+            f"cannot safely recover without expected upstream "
+            f"{expected_upstream!r}"
+        )
+    if state.ahead is None or state.behind is None:
+        raise WorkflowError("cannot determine branch synchronization state")
+
+    if state.ahead > 0 and state.behind > 0:
+        raise WorkflowError(
+            "local and remote history have diverged; automatic recovery "
+            "would require a merge or rebase"
+        )
+    if state.ahead > 0:
+        if state.branch in policy.permanent_branches:
+            raise WorkflowError(
+                "permanent branch has unpublished local commits; review them "
+                "before changing shared history"
+            )
+        raise WorkflowError(
+            "work branch has unpublished local commits; use cad-git save "
+            "to publish them"
+        )
+    if state.behind > 0:
+        return RecoverSyncPlan(
+            branch=state.branch,
+            upstream=expected_upstream,
+            action="fast-forward",
+        )
+    return RecoverSyncPlan(
+        branch=state.branch,
+        upstream=expected_upstream,
+        action="none",
     )
 
 

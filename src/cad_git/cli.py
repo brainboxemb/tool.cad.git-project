@@ -16,6 +16,8 @@ from .workflow import (
     WorkflowError,
     plan_focus,
     plan_github_handoff,
+    plan_recover_issue,
+    plan_recover_sync,
     plan_save,
     plan_start,
 )
@@ -58,6 +60,16 @@ def build_parser() -> argparse.ArgumentParser:
         "finish",
         help="request policy-owned integration for a green pull request",
     )
+
+    recover = sub.add_parser(
+        "recover",
+        help="safely recover common wrong-branch or behind-only states",
+    )
+    recover.add_argument(
+        "--issue",
+        type=int,
+        help="move accidental permanent-branch changes to this issue branch",
+    )
     return parser
 
 
@@ -78,6 +90,8 @@ def main(argv: list[str] | None = None) -> int:
             return _pr(repo, policy)
         if args.command == "finish":
             return _finish(repo, policy)
+        if args.command == "recover":
+            return _recover(repo, policy, args.issue)
         raise AssertionError(args.command)
     except (ConfigError, GitError, GitHubError, WorkflowError) as exc:
         print(f"cad-git: {exc}", file=sys.stderr)
@@ -119,7 +133,10 @@ def _status(repo: GitRepo, policy) -> int:
 
     if state.branch in policy.permanent_branches:
         if state.dirty:
-            print("Next: preserve local changes before switching work")
+            print(
+                "Next: cad-git recover --issue <issue> to preserve accidental "
+                "work on a normal issue branch"
+            )
         else:
             print("Next: cad-git start <issue>")
     else:
@@ -295,6 +312,88 @@ def _finish(repo: GitRepo, policy) -> int:
         f"Requested policy-owned integration on PR #{open_pr.number}: "
         f"{command}"
     )
+    return 0
+
+
+def _recover(repo: GitRepo, policy, issue: int | None) -> int:
+    if issue is not None:
+        return _recover_issue(repo, policy, issue)
+    return _recover_sync(repo, policy)
+
+
+def _recover_issue(repo: GitRepo, policy, issue: int) -> int:
+    state = repo.state()
+    plan = plan_recover_issue(
+        policy,
+        state,
+        issue=issue,
+        unmerged_paths=repo.unmerged_paths(),
+    )
+
+    if repo.branch_exists_local(plan.branch):
+        raise WorkflowError(
+            f"local branch {plan.branch!r} already exists; original work "
+            "was not changed"
+        )
+    if repo.branch_exists_remote(plan.remote, plan.branch):
+        raise WorkflowError(
+            f"remote branch {plan.remote}/{plan.branch} already exists; "
+            "original work was not changed"
+        )
+
+    stash_sha = repo.stash_work(
+        f"cad-git recovery for issue {plan.issue} from {plan.source_branch}"
+    )
+    print(f"Preserved work in recovery stash {stash_sha[:12]}.")
+
+    try:
+        repo.update_base_and_create_branch(
+            plan.remote,
+            plan.base,
+            plan.branch,
+        )
+    except GitError as exc:
+        raise WorkflowError(
+            f"could not create recovery branch; work remains preserved in "
+            f"stash {stash_sha[:12]}: {exc}"
+        ) from exc
+
+    try:
+        repo.apply_stash(stash_sha)
+    except GitError as exc:
+        raise WorkflowError(
+            f"could not apply recovered work cleanly on {plan.branch}; "
+            f"stash {stash_sha[:12]} was retained as backup. Review the "
+            f"current worktree manually: {exc}"
+        ) from exc
+
+    dropped = repo.drop_stash_if_top(stash_sha)
+    print(f"Recovered work onto {plan.branch} from updated {plan.base}.")
+    if dropped:
+        print("Recovery stash removed after successful apply.")
+    else:
+        print(
+            f"Recovery stash {stash_sha[:12]} was retained as an extra backup."
+        )
+    print("Next: review the changes, set focus if needed, then save.")
+    return 0
+
+
+def _recover_sync(repo: GitRepo, policy) -> int:
+    initial = repo.state()
+    if initial.dirty:
+        plan_recover_sync(policy, initial)
+
+    repo.fetch(policy.remote)
+    state = repo.state()
+    plan = plan_recover_sync(policy, state)
+
+    if plan.action == "none":
+        print(f"{plan.branch} is already synchronized with {plan.upstream}.")
+        return 0
+
+    repo.fast_forward(plan.upstream)
+    print(f"Fast-forwarded {plan.branch} to {plan.upstream}.")
     return 0
 
 

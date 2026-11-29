@@ -11,63 +11,61 @@ human / Codex
      +--> cad-git.toml
      |
      +--> Git
-     |      status/start/focus/save
+     |      status/start/focus/save/recover
      |
      +--> GitHub CLI (gh)
-            pr
-            checks
-            comment /merge
+            pr/checks/comment /merge
 ```
 
-GitHub integration is isolated in `cad_git.github`. The rest of the workflow
-does not shell out to `gh` directly.
-
-## GitHub PR sequence
+## Recovery: accidental permanent-branch edits
 
 ```text
-clean short-lived branch
-expected upstream, ahead=0, behind=0
+dirty main/dev/exp
         |
-derive issue from branch_template
+conflict? ----------------------------> refuse
+target issue branch already exists? --> refuse without touching work
         |
-existing open PR? ---- yes ---> validate + show
+stash tracked + untracked work
         |
-        no
-        v
-refuse historical branch reuse
-read open issue title
-create PR to default_base
-body: Closes #N
+fetch default base
+switch default base
+fast-forward only
+create issue/N
+        |
+apply stash --index
+   | success
+   +--> drop only recovery stash
+   |
+   | failure/conflict
+   +--> retain stash backup and stop
 ```
 
-## Finish sequence
+The issue branch is based on the configured normal development base, not on the
+accidental source lane. For Forge/library policy this means recovered work is
+based on current `dev`.
+
+## Recovery: clean synchronization
 
 ```text
-clean synchronized issue branch
+fetch configured remote
         |
-open matching PR
+expected upstream?
+        +-- no ------------------------> refuse
         |
-conflict? -------------> refuse
-        |
-read all PR checks
-        |
-fail/pending/cancel/no checks? -> refuse
-        |
-existing integration comment? -> no-op
-        |
-post configured integration comment
-        |
-STOP
+ahead/behind?
+        +-- 0 / N --------------------> fast-forward only
+        +-- 0 / 0 --------------------> no-op
+        +-- N / 0 --------------------> refuse / publish or review
+        +-- N / N --------------------> refuse divergence
 ```
 
-There is intentionally no merge operation after the comment. The consumer's
-repository-owned merge policy remains authoritative.
+There is no merge/rebase/reset fallback.
 
 ## Module boundaries
 
-- `cad_git.config`: consumer policy and issue-branch mapping.
-- `cad_git.git`: raw Git subprocess interaction.
+- `cad_git.config`: consumer policy and issue mapping.
+- `cad_git.git`: raw Git subprocess interaction and stash primitives.
 - `cad_git.focus`: controlled build selection.
-- `cad_git.github`: official `gh` command adapter.
+- `cad_git.github`: official `gh` adapter.
 - `cad_git.workflow`: pure safety/planning rules.
 - `cad_git.cli`: user-facing orchestration.

@@ -12,30 +12,37 @@ cad-git focus ...
 cad-git save <message>
 cad-git pr
 cad-git finish
+cad-git recover [--issue <issue>]
 ```
 
-Git-only commands require Python 3.11+ and Git. `pr` and `finish` also
-require the official authenticated GitHub CLI:
+The tool is designed so a user or local Codex agent does not need to remember
+routine raw Git sequences.
 
-```text
-gh auth login
+## Recovery examples
+
+If you accidentally edit while still on `main` or `dev`:
+
+```powershell
+cad-git recover --issue 812
 ```
 
-A library consumer configures its own policy, including:
+The tool stashes tracked/untracked work, creates `issue/812` from updated
+`dev`, reapplies the work, and drops the recovery stash only after success.
 
-```toml
-[github]
-integration_comment = "/merge"
+For a clean branch that is merely behind its expected remote:
+
+```powershell
+cad-git recover
 ```
 
-`pr` only works from a clean, fully pushed issue branch and creates/reuses the
-matching PR to the configured base.
+This fetches and fast-forwards only. Diverged history, conflicts, ahead-only
+shared history and dirty short-lived work are deliberately refused.
 
-`finish` verifies that the PR exists, is not conflicting, and has only
-`pass`/`skipping` checks. It then posts the configured integration comment.
-It never calls `gh pr merge`, auto-merge or a merge API.
+No recovery command uses `reset --hard`, rebase or force-push.
 
-Each slice is proved on `template.cad.library/dev` before stable template and
-Forge adoption.
+GitHub `pr`/`finish` additionally require authenticated official `gh`.
+`finish` only posts the consumer-configured integration comment such as
+`/merge`; it never performs the merge itself.
 
-See `docs/requirements.md`, `docs/architecture.md` and `docs/plan.md`.
+Each command slice is proved on `template.cad.library/dev` before stable
+template and Forge adoption.

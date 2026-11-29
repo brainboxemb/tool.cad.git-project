@@ -9,43 +9,44 @@ The repository uses the light main-only development model proven by
 
 ## Implemented command slices
 
-### Status/start
+- `status` / `start`: safe issue work start.
+- `focus`: controlled CAD-library build selection.
+- `save`: reviewable normal commit/push.
+- `pr` / `finish`: GitHub handoff; finish posts only policy-owned
+  integration comment.
+- `recover`: issue work preservation from a wrong permanent branch and
+  behind-only fast-forward recovery.
 
-Safe issue work-branch creation from consumer policy.
+## Recovery safety
 
-### Focus
+Issue #5 deliberately does not implement a general Git repair engine.
 
-Controlled `cad-library-v1` branch-local build selection.
+It handles only:
 
-### Save/push
+1. accidental tracked/untracked edits on a permanent branch, moved through a
+   retained-until-success recovery stash to a fresh issue branch based on the
+   current configured default base;
+2. clean expected-upstream branches that are only behind and can be
+   fast-forwarded.
 
-Reviewable normal commit/push on a short-lived branch. Accepted in the library
-template through #126.
-
-### PR/finish
-
-Issue #4 adds the GitHub handoff through the official `gh` CLI.
-
-`pr` creates/reuses the issue PR after verifying all work is pushed.
-
-`finish` validates the matching PR and green checks, then posts only the
-consumer-configured integration comment. For the library template that is
-`/merge`. The tool never chooses or performs the merge.
+Conflicts, divergence, history rewriting and dirty short-lived work are refused.
 
 ## Next work
 
-### 1 — prove PR/finish in the library template
+### 1 — prove recovery in the library template
 
-Pin this accepted tool slice, configure `/merge`, expose VS Code tasks and
-prove the GitHub adapter contract without creating test PRs in CI.
+Pin this accepted tool slice, expose a VS Code recovery task and prove wrong-lane
+work preservation plus behind-only fast-forward.
 
-### 2 — recovery
+### 2 — stable template checkpoint
 
-Add safe recovery for common local Git mistakes without destructive history
-rewriting.
+After recovery is green on `template.cad.library/dev`, perform one
+`dev -> main` template integration through the existing `/merge` policy.
 
-## Integration gate before Forge
+### 3 — Forge adoption
 
-Keep proving command slices on `template.cad.library/dev`. After recovery is
-accepted, promote the complete template developer workflow once to stable
-`main`, then adopt it in Forge.
+Only after stable template `main` is green, adopt the workflow in
+`lib.py.solidcraft.forge`.
+
+Before production Forge adoption, prefer a released/tagged
+`tool.cad.git-project` reference over an arbitrary moving-main commit.

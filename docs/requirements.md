@@ -12,34 +12,41 @@ comment remain consumer-owned machine-readable policy.
 
 ## R3 — preserve work/history
 
-Normal commands must not discard local changes, force-push, rebase shared
-permanent branches or choose a merge method.
+Normal commands must not discard local changes, force-push, reset shared work,
+rebase shared permanent branches or choose a merge method.
 
-## R4 — GitHub handoff
+## R4 — recovery
+
+`recover --issue N` is the safe path for accidental dirty work on a permanent
+branch. It preserves tracked and untracked changes in a recovery stash, creates
+the normal issue branch from the updated configured default base, applies the
+work there, and removes the stash only after a successful apply.
+
+If branch creation or stash apply fails, the recovery stash remains as backup.
+
+`recover` without an issue only handles clean synchronization:
+
+- fetch configured remote;
+- behind-only expected upstream -> fast-forward;
+- synchronized -> no-op;
+- ahead-only -> refuse and direct work branches to save;
+- diverged -> refuse;
+- dirty -> refuse with explicit guidance.
+
+Recovery never performs automatic conflict resolution, reset, rebase or force.
+
+## R5 — GitHub handoff
 
 `pr` and `finish` additionally require the authenticated official GitHub CLI
-(`gh`).
+(`gh`). `finish` posts only the configured integration comment after green
+checks and never performs a merge itself.
 
-`pr` requires a clean, fully pushed issue branch and creates/reuses only the
-matching PR to the configured default base.
-
-`finish` requires:
-
-- the same clean, synchronized branch;
-- an open matching PR;
-- no reported merge conflict;
-- at least one CI check;
-- every check bucket to be `pass` or `skipping`.
-
-It then posts only `github.integration_comment`. It must never invoke GitHub
-merge, auto-merge, squash, rebase or merge-commit selection itself.
-
-## R5 — platform/runtime
+## R6 — platform/runtime
 
 Git-only commands require Python 3.11+ and Git. GitHub commands additionally
 require `gh`.
 
-## R6 — current command surface
+## R7 — current command surface
 
 - `status`
 - `start <issue>`
@@ -47,3 +54,4 @@ require `gh`.
 - `save <message>`
 - `pr`
 - `finish`
+- `recover [--issue N]`
